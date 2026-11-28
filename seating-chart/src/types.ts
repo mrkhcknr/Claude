@@ -17,6 +17,8 @@ export interface Guest {
   meal: string;
   dietary: string;
   child: boolean;
+  /** A child who needs a child seat (high chair or booster), so the venue can set one at their place. */
+  childSeat?: boolean;
   /** Needs an accessible seat (near an exit, no stairs, room for a wheelchair). */
   accessible: boolean;
   notes: string;
@@ -74,6 +76,13 @@ export interface Relation {
 
 export type TableShape = 'round' | 'rect' | 'square' | 'oval' | 'head';
 
+export interface SideSeats {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
 export interface Table {
   id: Id;
   shape: TableShape;
@@ -95,8 +104,13 @@ export interface Table {
   seats: number;
   /** For rectangular tables: put chairs on the short ends too. */
   ends: boolean;
-  /** With ends on: chairs on only one short end ('left' = the table's -x end, 'right' = its +x end). Unset = both. */
+  /** Legacy (now stored as sideSeats): chairs on only one short end. */
   endSide?: 'left' | 'right';
+  /**
+   * Custom chairs per side for rectangular and square tables, in the table's own frame before rotation:
+   * top/bottom are the long sides, left/right the short ends. When set, seats is their sum. Unset = automatic.
+   */
+  sideSeats?: SideSeats;
   /** Seats locked: auto-seat leaves this table and its guests alone. */
   locked: boolean;
   /** Position locked: can't be dragged, nudged, resized, rotated or deleted until unlocked. */

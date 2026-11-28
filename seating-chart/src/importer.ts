@@ -14,6 +14,7 @@ export type Field =
   | 'meal'
   | 'dietary'
   | 'child'
+  | 'childSeat'
   | 'accessible'
   | 'notes'
   | 'table'
@@ -33,6 +34,7 @@ export const FIELD_LABEL: Record<Field, string> = {
   meal: 'Meal choice',
   dietary: 'Dietary / allergies',
   child: 'Child / age',
+  childSeat: 'Child seat (high chair / booster)',
   accessible: 'Accessibility',
   notes: 'Notes',
   table: 'Table (existing)',
@@ -56,6 +58,7 @@ const PATTERNS: [Field, RegExp][] = [
   ['rsvp', /rsvp|attend|response|status/i],
   ['meal', /meal|entr[eé]e|menu|dinner|food[ _-]?choice/i],
   ['dietary', /diet|allerg|restriction/i],
+  ['childSeat', /child[ _-]?seat|high[ _-]?chair|booster|car[ _-]?seat/i],
   ['child', /child|kid|^age|minor/i],
   ['notes', /note|comment/i],
   ['table', /^table([ _-]?(number|no|#|name))?$/i],
@@ -193,7 +196,8 @@ export function rowsToGuests(rows: Record<string, string>[], o: ImportOptions): 
       rsvp: o.mapping.rsvp ? toRsvp(get(r, 'rsvp')) : 'yes',
       meal: get(r, 'meal'),
       dietary: get(r, 'dietary'),
-      child: truthy(get(r, 'child')),
+      child: truthy(get(r, 'child')) || truthy(get(r, 'childSeat')),
+      childSeat: truthy(get(r, 'childSeat')) || undefined,
       accessible: !!get(r, 'accessible') && !/^(n|no|none|false|0)$/i.test(get(r, 'accessible')),
       notes: get(r, 'notes'),
       pinned: false,

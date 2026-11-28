@@ -1,6 +1,6 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
 import { happinessOf } from './happiness';
-import { endLabel } from './geometry';
+import { hasSides, rectSides, screenSides, sideTotal } from './geometry';
 import type { Bond, Guest, Id, Project, Relation, RoomElement, SeatRule, Rsvp, Side, Table, TableShape, ZoneKind, Selection } from './types';
 import {
   alignTables,
@@ -361,28 +361,7 @@ function TableInspector({ t, analysis }: { t: Table; analysis: Analysis }) {
             <NumField value={t.rotation} onChange={(v) => set({ rotation: ((v % 360) + 360) % 360 })} step={15} min={-360} max={720} unit="°" />
           </label>
         </div>
-        {t.shape === 'rect' && (
-          <div className="field">
-            <span>Seats on the short ends</span>
-            <div className="seg wrap" role="group" aria-label="Seats on the short ends">
-              {(
-                [
-                  ['none', 'None', { ends: false, endSide: undefined }],
-                  ['both', 'Both ends', { ends: true, endSide: undefined }],
-                  ['left', `${endLabel(t, 'left')} end only`, { ends: true, endSide: 'left' }],
-                  ['right', `${endLabel(t, 'right')} end only`, { ends: true, endSide: 'right' }],
-                ] as const
-              ).map(([k, label, patch]) => {
-                const cur = !t.ends ? 'none' : t.endSide ?? 'both';
-                return (
-                  <button key={k} aria-pressed={cur === k} onClick={() => set(patch as Partial<Table>)}>
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+        {hasSides(t) && <SideSeatsEditor t={t} />}
         <label className="field">
           <span>Area</span>
           <TextField value={t.area ?? ''} placeholder="e.g. Top room" onCommit={(v) => set({ area: v.trim() || undefined })} list="area-list" />
@@ -430,6 +409,7 @@ function TableInspector({ t, analysis }: { t: Table; analysis: Analysis }) {
                   <button className="btn ghost sm" style={{ justifyContent: 'flex-start', padding: '2px 4px' }} onClick={() => setSelection({ type: 'guest', ids: [g.id] })}>
                     <span className={`dot side-${g.side || 'none'}`} /> {g.name}
                     {g.meal && <span className="muted">· {g.meal}</span>}
+                    {g.childSeat && <span className="badge">Child seat</span>}
                   </button>
                 ) : (
                   <span>Empty</span>
@@ -553,6 +533,18 @@ function MultiTable({ tables }: { tables: Table[] }) {
           <button className="btn sm" onClick={renumberTables}>
             Renumber by position
           </button>
+          {hasSides(first) && tables.filter(hasSides).length > 1 && (
+            <button
+              className="btn sm"
+              title={`Give every selected rectangular table the same chairs per side as ${first.label}`}
+              onClick={() => {
+                const sides = rectSides(first);
+                updateTables(tables.filter(hasSides).map((t) => t.id), { sideSeats: sides, seats: sideTotal(sides) });
+              }}
+            >
+              Use {first.label}'s chair layout for all
+            </button>
+          )}
           <button className="btn sm" onClick={() => setFixed(!tables.every((t) => t.fixed), ids)}>
             <Icon name={tables.every((t) => t.fixed) ? 'unlock' : 'lock'} size="sm" /> {tables.every((t) => t.fixed) ? 'Unlock' : 'Lock'} positions
           </button>
@@ -902,8 +894,13 @@ function GuestInspector({ g, analysis }: { g: Guest; analysis: Analysis }) {
         </div>
         <div className="row" style={{ gap: 14 }}>
           <label className="check">
-            <input type="checkbox" checked={g.child} onChange={(e) => set({ child: e.target.checked })} /> Child
+            <input type="checkbox" checked={g.child} onChange={(e) => set(e.target.checked ? { child: true } : { child: false, childSeat: false })} /> Child
           </label>
+          {g.child && (
+            <label className="check">
+              <input type="checkbox" checked={!!g.childSeat} onChange={(e) => set({ childSeat: e.target.checked })} /> Needs a child seat (high chair or booster)
+            </label>
+          )}
         </div>
       </div>
       <div className="section">
@@ -1358,6 +1355,70 @@ function HappinessSection({ g }: { g: Guest }) {
       ) : (
         <span className="muted">Nobody they're connected to is at this table.</span>
       )}
+    </div>
+  );
+}
+
+/**
+ * Chairs per side, edited on a little drawing of the table as it sits on the plan: a stepper on each
+ * side. Untouched tables stay automatic (chairs spread from the seat count).
+ */
+function SideSeatsEditor({ t }: { t: Table }) {
+  const cur = rectSides(t);
+  const custom = !!t.sideSeats;
+  const facing = screenSides(t); // own side -> screen side
+  const onScreen = (screen: 'top' | 'right' | 'bottom' | 'left') => (Object.keys(facing) as (keyof typeof facing)[]).find((k) => facing[k] === screen)!;
+  const vertical = facing.top === 'left' || facing.top === 'right';
+  const change = (own: keyof typeof cur, delta: number) => {
+    const next = { ...cur, [own]: Math.max(0, Math.min(20, cur[own] + delta)) };
+    if (sideTotal(next) > 40) return;
+    updateTables([t.id], { sideSeats: next, seats: sideTotal(next) });
+  };
+  const stepper = (screen: 'top' | 'right' | 'bottom' | 'left') => {
+    const own = onScreen(screen);
+    const isEnd = own === 'left' || own === 'right';
+    const name = screen[0].toUpperCase() + screen.slice(1);
+    return (
+      <div className={`side-step s-${screen}`} key={screen}>
+        <button className="icon-btn sm" aria-label={`Remove a chair on the ${screen} ${isEnd ? 'end' : 'side'}`} disabled={!cur[own]} onClick={() => change(own, -1)}>
+          <Icon name="minus" size="sm" />
+        </button>
+        <span className="num" title={`${name} ${isEnd ? 'end' : 'side'}`}>{cur[own]}</span>
+        <button className="icon-btn sm" aria-label={`Add a chair on the ${screen} ${isEnd ? 'end' : 'side'}`} onClick={() => change(own, 1)}>
+          <Icon name="plus" size="sm" />
+        </button>
+      </div>
+    );
+  };
+  return (
+    <div className="field">
+      <span>Chairs on each side</span>
+      <div className={`side-editor ${vertical ? 'vertical' : ''}`}>
+        {stepper('top')}
+        {stepper('left')}
+        <div className="side-table" aria-hidden>
+          {t.label}
+        </div>
+        {stepper('right')}
+        {stepper('bottom')}
+      </div>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <span className="muted small">
+          {t.seats} seats · {custom ? 'custom layout' : 'automatic'}
+        </span>
+        {custom && (
+          <button
+            className="btn sm ghost"
+            onClick={() => updateTables([t.id], (d) => {
+              const s = d.sideSeats!;
+              d.ends = s.left + s.right > 0;
+              delete d.sideSeats;
+            })}
+          >
+            Reset to automatic
+          </button>
+        )}
+      </div>
     </div>
   );
 }

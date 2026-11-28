@@ -185,7 +185,8 @@ function drawCard(pg: Page, c: Card, x: number, y: number, w: number) {
   ctx.stroke();
   const pad = 12;
   // title: Chinese, English beneath; table number and count on the right
-  const right = `${hasTableName(c.t) ? c.t.label.toUpperCase() + '  ·  ' : ''}${c.rows.length}/${c.t.seats}`;
+  const kids = c.rows.filter((r) => r.g.childSeat).length;
+  const right = `${hasTableName(c.t) ? c.t.label.toUpperCase() + '  ·  ' : ''}${kids ? `${kids} CHILD SEAT${kids > 1 ? 'S' : ''}  ·  ` : ''}${c.rows.length}/${c.t.seats}`;
   font(ctx, 8.5, { bold: true });
   const rw = ctx.measureText(right).width;
   ctx.fillStyle = MUTED;
@@ -218,7 +219,7 @@ function drawCard(pg: Page, c: Card, x: number, y: number, w: number) {
     ctx.fillStyle = MUTED;
     font(ctx, 8);
     text(ctx, String(r.seat), x + pad + 10, yy, undefined, 'right');
-    const meal = [r.g.meal, r.g.dietary.trim()].filter(Boolean).join(' · ');
+    const meal = [r.g.childSeat ? 'Child seat' : '', r.g.meal, r.g.dietary.trim()].filter(Boolean).join(' · ');
     font(ctx, 8);
     const mealW = meal ? Math.min(ctx.measureText(meal).width, w * 0.42) : 0;
     if (meal) text(ctx, meal, x + w - pad, yy, w * 0.42, 'right');
@@ -250,7 +251,7 @@ export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { 
   const showRsvp = who !== 'attending';
   // only columns with something in them
   const showSide = guests.some((g) => sideLabel(p, g));
-  const showDiet = guests.some((g) => g.dietary.trim());
+  const showDiet = guests.some((g) => g.dietary.trim() || g.childSeat);
 
   // columns (fractions of the usable width)
   type Col = { key: string; label: string; w: number; align?: CanvasTextAlign };
@@ -260,7 +261,7 @@ export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { 
     { key: 'table', label: 'Table', w: 0.26 },
     { key: 'seat', label: 'Seat', w: 0.065, align: 'right' },
     { key: 'meal', label: 'Meal', w: 0.14 },
-    ...(showDiet ? [{ key: 'diet', label: 'Dietary', w: 0.14 }] : []),
+    ...(showDiet ? [{ key: 'diet', label: 'Dietary & needs', w: 0.14 }] : []),
     ...(showSide ? [{ key: 'side', label: 'Side', w: 0.1 }] : []),
     ...(showRsvp ? [{ key: 'rsvp', label: 'RSVP', w: 0.1 }] : []),
   ];
@@ -365,7 +366,7 @@ export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { 
           break;
         case 'diet':
           font(ctx, 9);
-          text(ctx, g.dietary.trim(), x, base + 4, w);
+          text(ctx, [g.childSeat ? 'Child seat' : '', g.dietary.trim()].filter(Boolean).join(' · '), x, base + 4, w);
           break;
         case 'side':
           font(ctx, 8.5);

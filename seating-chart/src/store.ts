@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { produce, type Draft } from 'immer';
 import type { Guest, Id, Project, Relation, RoomElement, Selection, Table, TableLang, TableShape, Tool, ZoneKind } from './types';
 import { joinTags, splitFlowerName, tableTags, uid } from './util';
-import { packSeats } from './geometry';
+import { hasSides, packSeats, rectSides, remapSeats, sideTotal } from './geometry';
 import { migrateRelation } from './relations';
 import { ask } from './ui';
 
@@ -96,6 +96,13 @@ export function migrate(p: Partial<Project>): Project {
     });
     out.settings = { ...out.settings, placements: undefined };
   }
+  // "one end only" became a custom side layout
+  out.tables = out.tables.map((t) => {
+    if (!t.endSide) return t;
+    const { endSide: _e, ...rest } = t;
+    void _e;
+    return hasSides(t) && !t.sideSeats ? { ...rest, sideSeats: rectSides(t) } : rest;
+  });
   return normalizeSeating(out);
 }
 
@@ -586,16 +593,49 @@ export function addTableGrid(preset: TablePreset, count: number, perRow: number,
 
 export function updateTables(ids: Id[], patch: Partial<Table> | ((t: Draft<Table>) => void), history = true) {
   const s = new Set(ids);
+  const before = new Map(get().project.tables.filter((t) => s.has(t.id)).map((t) => [t.id, t]));
+  const lost: Id[] = [];
   update(
     (d) => {
       for (const t of d.tables) {
         if (!s.has(t.id)) continue;
+        const was = before.get(t.id)!;
         if (typeof patch === 'function') patch(t);
         else Object.assign(t, patch);
         if (t.shape === 'square') t.h = t.w;
         if (t.shape === 'round') t.h = t.w;
         t.seats = Math.max(0, Math.min(40, Math.round(t.seats)));
+        if (!hasSides(t)) delete t.sideSeats;
+        if (t.sideSeats) {
+          const sd = t.sideSeats;
+          for (const k of ['top', 'right', 'bottom', 'left'] as const) sd[k] = Math.max(0, Math.min(20, Math.round(sd[k] || 0)));
+          const sideChanged = JSON.stringify(was.sideSeats) !== JSON.stringify(sd);
+          // a new total on a custom table: add to the emptier long side, take from the fuller one (ends last)
+          if (!sideChanged && t.seats !== sideTotal(sd)) {
+            let diff = t.seats - sideTotal(sd);
+            while (diff > 0) (sd.top <= sd.bottom ? sd.top++ : sd.bottom++), diff--;
+            while (diff < 0) {
+              if (sd.top + sd.bottom > 0) sd.top >= sd.bottom ? sd.top-- : sd.bottom--;
+              else if (sd.left >= sd.right && sd.left > 0) sd.left--;
+              else if (sd.right > 0) sd.right--;
+              else break;
+              diff++;
+            }
+          }
+          t.seats = sideTotal(sd);
+        }
         const arr = d.seating[t.id] ?? [];
+        // rectangles: keep everyone on the same side of the table when its chairs change
+        if (hasSides(t) && hasSides(was) && arr.length) {
+          const a = rectSides(was),
+            b = rectSides(t as Table);
+          if (JSON.stringify(a) !== JSON.stringify(b)) {
+            const r = remapSeats(arr, a, b);
+            d.seating[t.id] = r.next;
+            lost.push(...(r.lost as Id[]));
+            continue;
+          }
+        }
         if (arr.length !== t.seats) {
           // keep seated guests when shrinking: compact them first
           const people = arr.filter(Boolean);
@@ -610,6 +650,10 @@ export function updateTables(ids: Id[], patch: Partial<Table> | ((t: Draft<Table
     },
     { history },
   );
+  if (lost.length) {
+    const names = lost.map((g) => get().project.guests.find((x) => x.id === g)?.name ?? 'A guest');
+    toast(`${names.length === 1 ? names[0] + ' is' : names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '') + ' are'} now unseated: their chair was removed and the table was full.`, true);
+  }
 }
 
 /** Lock or unlock the position of tables / room elements. With no ids, applies to the whole floor plan. */

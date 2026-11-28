@@ -58,7 +58,7 @@ function roster(p: Project) {
       hh = 'h' + partyNo.get(g.party);
     }
     const t = tableOf.get(g.id);
-    return [gid.get(g.id), g.name, groupTags(g).join('; '), side(g.side), hh, g.child ? 'child' : '', t ? tid.get(t) : ''].join(' | ');
+    return [gid.get(g.id), g.name, groupTags(g).join('; '), side(g.side), hh, g.child ? (g.childSeat ? 'child, needs child seat' : 'child') : '', t ? tid.get(t) : ''].join(' | ');
   });
   const ties = p.relations
     .filter((r) => gid.has(r.a) && gid.has(r.b))

@@ -2635,3 +2635,54 @@ select.cell-input.rsvp-pending {
 td .tsub {
   font-size: 12px;
 }
+/* chairs-per-side editor: a small drawing of the table with a stepper on each side */
+.side-editor {
+  display: grid;
+  grid-template-columns: auto minmax(70px, 1fr) auto;
+  grid-template-rows: auto auto auto;
+  gap: 6px;
+  align-items: center;
+  justify-items: center;
+  padding: 6px 0;
+}
+.side-editor .s-top { grid-column: 2; grid-row: 1; }
+.side-editor .s-left { grid-column: 1; grid-row: 2; }
+.side-editor .side-table { grid-column: 2; grid-row: 2; }
+.side-editor .s-right { grid-column: 3; grid-row: 2; }
+.side-editor .s-bottom { grid-column: 2; grid-row: 3; }
+.side-table {
+  width: 100%;
+  height: 52px;
+  border: 1.5px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface-2);
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.side-editor.vertical .side-table {
+  width: 60px;
+  height: 120px;
+}
+.side-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px;
+  background: var(--surface);
+}
+.side-step .num {
+  min-width: 18px;
+  text-align: center;
+  font-weight: 600;
+}
+.side-editor.vertical .s-left,
+.side-editor.vertical .s-right {
+  flex-direction: column-reverse;
+  border-radius: 14px;
+}

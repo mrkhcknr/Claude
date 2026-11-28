@@ -42,6 +42,7 @@ type Col =
   | "tags"
   | "table"
   | "child"
+  | "childSeat"
   | "pin"
   | "ties"
   | "sources"
@@ -56,6 +57,7 @@ const COLS: { c: Col; label: string }[] = [
   { c: "tags", label: "Groups & tags" },
   { c: "table", label: "Table · seat" },
   { c: "child", label: "Child" },
+  { c: "childSeat", label: "Child seat" },
   { c: "pin", label: "Pinned seat" },
   { c: "ties", label: "Ties" },
   { c: "sources", label: "Imported lists" },
@@ -209,6 +211,7 @@ export function GuestsView({ analysis }: { analysis: Analysis }) {
       "Table",
       "Seat",
       "Child",
+      "Child seat",
       "Notes",
       ...labels.map((l) => `${l} meal`),
       "Discrepancies",
@@ -229,6 +232,7 @@ export function GuestsView({ analysis }: { analysis: Analysis }) {
         l ? tableName(tableById.get(l.tableId)!) : "",
         l ? l.seat + 1 : "",
         g.child ? "Yes" : "",
+        g.childSeat ? "Yes" : "",
         g.notes,
         ...labels.map((lb) => g.sources?.[lb]?.meal ?? ""),
         (analysis.discByGuest.get(g.id) ?? []).map((d) => d.text).join(" | "),
@@ -402,6 +406,14 @@ export function GuestsView({ analysis }: { analysis: Analysis }) {
                     Child
                   </th>
                 )}
+                {show("childSeat") && (
+                  <th
+                    className="flag-col"
+                    title="Needs a child seat (high chair or booster) at their place"
+                  >
+                    Child seat
+                  </th>
+                )}
                 {show("pin") && (
                   <th
                     className="flag-col"
@@ -564,9 +576,30 @@ export function GuestsView({ analysis }: { analysis: Analysis }) {
                           aria-label={`${g.name} is a child`}
                           checked={g.child}
                           onChange={(e) =>
-                            updateGuests([g.id], { child: e.target.checked })
+                            updateGuests(
+                              [g.id],
+                              e.target.checked
+                                ? { child: true }
+                                : { child: false, childSeat: false },
+                            )
                           }
                         />
+                      </td>
+                    )}
+                    {show("childSeat") && (
+                      <td className="flags">
+                        {g.child ? (
+                          <input
+                            type="checkbox"
+                            aria-label={`${g.name} needs a child seat`}
+                            checked={!!g.childSeat}
+                            onChange={(e) =>
+                              updateGuests([g.id], {
+                                childSeat: e.target.checked,
+                              })
+                            }
+                          />
+                        ) : null}
                       </td>
                     )}
                     {show("pin") && (

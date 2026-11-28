@@ -1,4 +1,4 @@
-import type { Column, Opening, Project, RoomElement, Table, Wall, Zone } from './types';
+import type { SideSeats, Column, Opening, Project, RoomElement, Table, Wall, Zone } from './types';
 
 export type Pt = { x: number; y: number };
 
@@ -24,8 +24,9 @@ export const toWorld = (t: { x: number; y: number; rotation: number }, p: Pt): P
 export const isCircular = (t: Table) => t.shape !== 'head';
 
 /** How seats split across the sides of a rectangular table. */
-export function rectSides(t: Table) {
+export function rectSides(t: Table): SideSeats {
   if (t.shape === 'head') return { top: t.seats, right: 0, bottom: 0, left: 0 };
+  if (t.sideSeats && hasSides(t)) return { ...t.sideSeats };
   const n = t.seats;
   let endEach = 0;
   if (t.ends && n >= 3) endEach = n >= 10 && t.h >= 4 ? 2 : 1;
@@ -38,6 +39,49 @@ export function rectSides(t: Table) {
   if (n === 3 && t.ends) return { top: 1, right: 1, bottom: 0, left: 1 };
   const rem = n - endEach * 2;
   return { top: Math.ceil(rem / 2), right: endEach, bottom: Math.floor(rem / 2), left: endEach };
+}
+
+/** Tables whose chairs can be set side by side (rectangles and squares). */
+export const hasSides = (t: Pick<Table, 'shape'>) => t.shape === 'rect' || t.shape === 'square';
+export const SIDE_ORDER = ['top', 'right', 'bottom', 'left'] as const;
+export type Side = (typeof SIDE_ORDER)[number];
+export const sideTotal = (s: SideSeats) => s.top + s.right + s.bottom + s.left;
+
+/** Which screen direction each of the table's own sides faces, at its rotation (snapped to 90°). */
+export function screenSides(t: Pick<Table, 'rotation'>): Record<Side, Side> {
+  const q = ((Math.round(t.rotation / 90) % 4) + 4) % 4;
+  const out = {} as Record<Side, Side>;
+  SIDE_ORDER.forEach((s, i) => (out[s] = SIDE_ORDER[(i + q) % 4]));
+  return out;
+}
+
+/**
+ * Move seated guests to a new chair layout without changing which side they sit on: the k-th chair on
+ * a side keeps its guest; guests whose chair went away take a free chair on the same side, then any
+ * free chair at the table. Anyone left over is returned in `lost`.
+ */
+export function remapSeats(old: (string | null)[], a: SideSeats, b: SideSeats) {
+  const list = (s: SideSeats) => SIDE_ORDER.flatMap((side) => Array.from({ length: s[side] }, (_, k) => [side, k] as [Side, number]));
+  const la = list(a),
+    lb = list(b);
+  const at = new Map(lb.map(([side, k], i) => [side + k, i]));
+  const next: (string | null)[] = Array(lb.length).fill(null);
+  const homeless: [string, Side][] = [];
+  old.forEach((g, i) => {
+    if (!g) return;
+    const slot = la[i];
+    const j = slot ? at.get(slot[0] + slot[1]) : undefined;
+    if (j !== undefined) next[j] = g;
+    else homeless.push([g, slot?.[0] ?? 'top']);
+  });
+  const lost: string[] = [];
+  for (const [g, side] of homeless) {
+    let j = lb.findIndex(([sd], i) => sd === side && !next[i]);
+    if (j < 0) j = next.findIndex((x) => !x);
+    if (j < 0) lost.push(g);
+    else next[j] = g;
+  }
+  return { next, lost };
 }
 
 /** Where a table's short end points on screen, given its rotation: "Left", "Right", "Top" or "Bottom". */

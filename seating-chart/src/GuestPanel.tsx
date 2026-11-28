@@ -212,7 +212,7 @@ function GuestRow({ g, selected, table, onClick, dragIds }: { g: Guest; selected
         {g.pinned && <Icon name="pin" size="sm" className="muted" />}
       </span>
       <span className="gmeta">
-        {g.child && <span className="badge">Child</span>}
+        {g.child && <span className="badge" title={g.childSeat ? 'Needs a child seat (high chair or booster)' : undefined}>{g.childSeat ? 'Child seat' : 'Child'}</span>}
         {g.dietary && <span className="badge warn" title={g.dietary}>Diet</span>}
         {g.rsvp === 'pending' && <span className="badge">?</span>}
         {g.rsvp !== 'no' && <span className={`seat-tag ${table ? '' : 'none'}`}>{table ?? 'Unseated'}</span>}
