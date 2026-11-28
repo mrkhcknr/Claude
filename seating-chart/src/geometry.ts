@@ -29,9 +29,24 @@ export function rectSides(t: Table) {
   const n = t.seats;
   let endEach = 0;
   if (t.ends && n >= 3) endEach = n >= 10 && t.h >= 4 ? 2 : 1;
+  // chairs on one short end only
+  if (t.ends && t.endSide && n >= 2) {
+    const e = Math.min(endEach || 1, n - 1);
+    const rem = n - e;
+    return { top: Math.ceil(rem / 2), right: t.endSide === 'right' ? e : 0, bottom: Math.floor(rem / 2), left: t.endSide === 'left' ? e : 0 };
+  }
   if (n === 3 && t.ends) return { top: 1, right: 1, bottom: 0, left: 1 };
   const rem = n - endEach * 2;
   return { top: Math.ceil(rem / 2), right: endEach, bottom: Math.floor(rem / 2), left: endEach };
+}
+
+/** Where a table's short end points on screen, given its rotation: "Left", "Right", "Top" or "Bottom". */
+export function endLabel(t: Table, side: 'left' | 'right') {
+  const a = (t.rotation * Math.PI) / 180;
+  const sx = side === 'left' ? -1 : 1;
+  const x = sx * Math.cos(a),
+    y = sx * Math.sin(a);
+  return Math.abs(x) >= Math.abs(y) ? (x < 0 ? 'Left' : 'Right') : y < 0 ? 'Top' : 'Bottom';
 }
 
 /** Seat positions in table-local coordinates, ordered clockwise starting top-left. */

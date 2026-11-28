@@ -95,6 +95,8 @@ export interface Table {
   seats: number;
   /** For rectangular tables: put chairs on the short ends too. */
   ends: boolean;
+  /** With ends on: chairs on only one short end ('left' = the table's -x end, 'right' = its +x end). Unset = both. */
+  endSide?: 'left' | 'right';
   /** Seats locked: auto-seat leaves this table and its guests alone. */
   locked: boolean;
   /** Position locked: can't be dragged, nudged, resized, rotated or deleted until unlocked. */

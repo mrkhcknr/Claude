@@ -1,5 +1,6 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
 import { happinessOf } from './happiness';
+import { endLabel } from './geometry';
 import type { Bond, Guest, Id, Project, Relation, RoomElement, SeatRule, Rsvp, Side, Table, TableShape, ZoneKind, Selection } from './types';
 import {
   alignTables,
@@ -360,10 +361,27 @@ function TableInspector({ t, analysis }: { t: Table; analysis: Analysis }) {
             <NumField value={t.rotation} onChange={(v) => set({ rotation: ((v % 360) + 360) % 360 })} step={15} min={-360} max={720} unit="°" />
           </label>
         </div>
-        {(t.shape === 'rect' || t.shape === 'oval') && (
-          <label className="check">
-            <input type="checkbox" className="switch" checked={t.ends} onChange={(e) => set({ ends: e.target.checked })} /> Seats on the ends
-          </label>
+        {t.shape === 'rect' && (
+          <div className="field">
+            <span>Seats on the short ends</span>
+            <div className="seg wrap" role="group" aria-label="Seats on the short ends">
+              {(
+                [
+                  ['none', 'None', { ends: false, endSide: undefined }],
+                  ['both', 'Both ends', { ends: true, endSide: undefined }],
+                  ['left', `${endLabel(t, 'left')} end only`, { ends: true, endSide: 'left' }],
+                  ['right', `${endLabel(t, 'right')} end only`, { ends: true, endSide: 'right' }],
+                ] as const
+              ).map(([k, label, patch]) => {
+                const cur = !t.ends ? 'none' : t.endSide ?? 'both';
+                return (
+                  <button key={k} aria-pressed={cur === k} onClick={() => set(patch as Partial<Table>)}>
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         )}
         <label className="field">
           <span>Area</span>
