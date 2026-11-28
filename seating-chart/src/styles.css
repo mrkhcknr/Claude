@@ -2150,10 +2150,6 @@ input[type='range'] {
 .small {
   font-size: 12px;
 }
-.guest-grid .flags {
-  display: flex;
-  gap: 10px;
-}
 .guest-grid .flags input {
   accent-color: var(--accent);
 }
