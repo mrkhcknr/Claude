@@ -281,8 +281,8 @@ function ExportPanel() {
   );
   return (
     <div className="cards">
-      {pdfItem('chart', 'Seating chart & venue layout', 'The floor plan on its own page, sized to fill it, then every table with its Chinese and English name, number and guests by seat with meals. Ready to print or send to the venue.')}
-      {pdfItem('guests', 'Guest list', 'A formatted table of guests A–Z (or by table): table name, seat, meal, dietary needs and side, with page numbers and a repeated header on every page.')}
+      {pdfItem('chart', 'Seating chart & venue layout', 'The whole venue, the seating area with first names, then every table drawn as it sits in the room with each guest beside their chair, colour-coded by meal, children marked. Ready to print or send to the venue.')}
+      {pdfItem('guests', 'Guest list', 'A formatted table of guests A–Z (or by table): table name, meal, dietary needs and side, with page numbers and a repeated header on every page.')}
       <PdfDialog kind={pdf} onClose={() => setPdf(null)} />
       {item('chart', 'file', 'Seating chart', 'A single web page with the floor plan, tables, guest list A–Z and meal counts, to open in a browser.', () => saveFile(`${base}-seating-chart.html`, seatingChartHtml(project), 'text/html'))}
       {item('png', 'image', 'Floor plan image', 'High-resolution PNG of the room with table names and guest first names.', async () => saveFile(`${base}-floor-plan.png`, await planPng(project), 'image/png'))}
@@ -348,7 +348,7 @@ function PdfDialog({ kind, onClose }: { kind: 'chart' | 'guests' | null; onClose
             <input type="checkbox" checked={names} onChange={(e) => setNames(e.target.checked)} /> Show guests' first names beside their chairs on the floor plan
           </label>
           <p className="muted small" style={{ margin: 0 }}>
-            Page 1 is the venue layout, turned to fill the page. The tables follow, two columns per page, each with its guests by seat number. For a wall-size plan, choose Tabloid.
+            Pages 1–2 are the venue and the seating area. The tables follow, drawn as they sit in the room, with each guest beside their chair. For a wall-size plan, choose Tabloid.
           </p>
         </>
       ) : (
@@ -365,7 +365,7 @@ function PdfDialog({ kind, onClose }: { kind: 'chart' | 'guests' | null; onClose
             <span>Order</span>
             <select className="input" value={sort} onChange={(e) => setSort(e.target.value as GuestSort)}>
               <option value="name">A–Z by last name (for escort cards and check-in)</option>
-              <option value="table">By table and seat (for the venue)</option>
+              <option value="table">By table (for the venue)</option>
             </select>
           </label>
         </>

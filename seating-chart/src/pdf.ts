@@ -6,8 +6,8 @@
  * a multi-megabyte CJK font, and the result opens and prints the same everywhere.
  *
  *  - seatingChartPdf: the venue layout on a landscape page, then every table as a card
- *    (Chinese name, English name, table number, guests by seat with meals).
- *  - guestListPdf: the guest list as a table (name, table, seat, meal, dietary, RSVP),
+ *    (see pdfChart.ts).
+ *  - guestListPdf: the guest list as a table (name, table, meal, dietary, RSVP),
  *    with a repeated header row and page numbers.
  */
 import type { Project } from './types';
@@ -128,7 +128,6 @@ export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { 
     { key: 'n', label: '#', w: 0.045, align: 'right' },
     { key: 'name', label: 'Guest', w: 0.25 },
     { key: 'table', label: 'Table', w: 0.26 },
-    { key: 'seat', label: 'Seat', w: 0.065, align: 'right' },
     { key: 'meal', label: 'Meal', w: 0.17 },
     ...(showDiet ? [{ key: 'diet', label: 'Dietary & needs', w: 0.13 }] : []),
     ...(showSide ? [{ key: 'side', label: 'Side', w: 0.1 }] : []),
@@ -176,9 +175,6 @@ export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { 
           const line2 = [tt.sub, hasTableName(s.t) ? s.t.label : ''].filter(Boolean).join(' · ');
           if (line2) add(line2, { size: 8, italic: !!tt.sub, color: MUTED });
         }
-        break;
-      case 'seat':
-        add(s ? String(s.seat) : '', { size: 9.5, color: INK });
         break;
       case 'meal':
         add(g.meal || 'Not chosen', { size: 9.5, color: g.meal ? INK : '#8a5a1c', italic: !g.meal });
