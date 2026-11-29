@@ -13,7 +13,7 @@
 import type { Project } from './types';
 import { byLast, rsvpLabel, seatIndex, sideLabel, sortTables } from './exporters';
 import { hasTableName, tableTitle } from './store';
-import { KID, KID_HC, mealColors, NO_MEAL, kidKind } from './seatColors';
+import { KID, KID_HC, kidKind } from './seatColors';
 export { seatingChartPdf } from './pdfChart';
 
 export type Paper = 'letter' | 'a4' | 'tabloid';
@@ -102,14 +102,12 @@ export const today = () => new Date().toLocaleDateString(undefined, { year: 'num
 export type GuestWho = 'attending' | 'invited' | 'all';
 export type GuestSort = 'name' | 'table';
 
-export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { who?: GuestWho; sort?: GuestSort } = {}) {
-  const who = opts.who ?? 'attending';
-  const [pw, ph] = PAPER[paper];
+/** The guests for a guest list export: who to include, A–Z by last name or by table (in the order they sit). */
+export function selectGuests(p: Project, who: GuestWho, sort?: GuestSort) {
   const idx = seatIndex(p);
-  let guests = p.guests.filter((g) => (who === 'attending' ? g.rsvp === 'yes' : who === 'invited' ? g.rsvp !== 'no' : true));
+  const guests = p.guests.filter((g) => (who === 'attending' ? g.rsvp === 'yes' : who === 'invited' ? g.rsvp !== 'no' : true)).sort(byLast);
   const tableOrder = new Map(sortTables(p.tables).map((t, i) => [t.id, i]));
-  guests = [...guests].sort(byLast);
-  if (opts.sort === 'table')
+  if (sort === 'table')
     guests.sort((a, b) => {
       const sa = idx.get(a.id),
         sb = idx.get(b.id);
@@ -117,6 +115,14 @@ export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { 
         tb = sb ? tableOrder.get(sb.t.id)! : 1e9;
       return ta - tb || (sa?.seat ?? 0) - (sb?.seat ?? 0) || byLast(a, b);
     });
+  return guests;
+}
+
+export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { who?: GuestWho; sort?: GuestSort } = {}) {
+  const who = opts.who ?? 'attending';
+  const [pw, ph] = PAPER[paper];
+  const idx = seatIndex(p);
+  const guests = selectGuests(p, who, opts.sort);
   const showRsvp = who !== 'attending';
   // only columns with something in them
   const showSide = guests.some((g) => sideLabel(p, g));
@@ -144,11 +150,10 @@ export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { 
   }
 
   const headH = 22;
-  const meals = mealColors(p);
   const mctx = newPage(10, 10).ctx;
   type Ln = { text: string; size: number; bold?: boolean; italic?: boolean; serif?: boolean; color: string };
   /** The lines in one cell, wrapped to its width (nothing is cut off). */
-  const cell = (key: string, g: (typeof guests)[number], n: number, w: number): { lines: Ln[]; chip?: string; tag?: { text: string; color: string } } => {
+  const cell = (key: string, g: (typeof guests)[number], n: number, w: number): { lines: Ln[]; tag?: { text: string; color: string } } => {
     const s = idx.get(g.id);
     const out: Ln[] = [];
     const add = (str: string, ln: Omit<Ln, 'text'>) => {
@@ -178,7 +183,7 @@ export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { 
         break;
       case 'meal':
         add(g.meal || 'Not chosen', { size: 9.5, color: g.meal ? INK : '#8a5a1c', italic: !g.meal });
-        return { lines: out, chip: g.meal ? meals.of(g) : NO_MEAL };
+        break;
       case 'diet':
         add([g.childSeat ? 'High chair' : '', g.dietary.trim()].filter(Boolean).join(' · '), { size: 9, color: INK });
         break;
@@ -224,10 +229,7 @@ export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { 
   };
   startPage(true);
   guests.forEach((g, n) => {
-    const cells = cols.map((c) => {
-      const chipW = c.key === 'meal' ? 12 : 0;
-      return cell(c.key, g, n, c.w - 12 - chipW);
-    });
+    const cells = cols.map((c) => cell(c.key, g, n, c.w - 12));
     const cellH = (cl: (typeof cells)[number]) => cl.lines.reduce((s, l) => s + l.size * 1.25, 0) + (cl.tag ? 12 : 0);
     const rowH = Math.max(22, ...cells.map(cellH)) + 8;
     if (y + rowH > ph - 44) startPage(false);
@@ -244,19 +246,9 @@ export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { 
     ctx.stroke();
     cells.forEach((cl, i) => {
       const c = cols[i];
-      let x = c.align === 'right' ? colX[i] + c.w - 6 : colX[i] + 6;
+      const x = c.align === "right" ? colX[i] + c.w - 6 : colX[i] + 6;
       // vertically centred in the row
       let yy = y + (rowH - cellH(cl)) / 2;
-      if (cl.chip) {
-        ctx.beginPath();
-        ctx.arc(x + 4.5, yy + cl.lines[0].size * 0.9, 4.2, 0, Math.PI * 2);
-        ctx.fillStyle = cl.chip;
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(0,0,0,.25)';
-        ctx.lineWidth = 0.6;
-        ctx.stroke();
-        x += 13;
-      }
       for (const l of cl.lines) {
         yy += l.size * 1.02;
         font(ctx, l.size, l);

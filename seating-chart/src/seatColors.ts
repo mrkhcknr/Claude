@@ -15,11 +15,12 @@ export const NO_MEAL_LABEL = 'No meal chosen';
 
 /** Colours that match what the dish is, so they're easy to tell apart and remember. */
 const BY_NAME: [RegExp, string][] = [
-  [/beef|steak|short ?rib|brisket/i, '#a8432f'], // deep red-brown
-  [/pork/i, '#e46a9e'], // pink
+  // beef and pork differ in darkness as well as hue, so they stay apart on any printer (and in grey)
+  [/beef|steak|short ?rib|brisket/i, '#8e2b1c'], // dark red-brown
+  [/pork/i, '#f2c230'], // light gold
   [/veg|vegan|plant|tofu|mushroom|risotto/i, '#4f9a5a'], // green
   [/fish|salmon|cod|seabass|sea bass|halibut|shrimp|prawn|lobster/i, '#2a9d8f'], // teal
-  [/chicken|poultry|duck/i, '#e2b43a'], // golden
+  [/chicken|poultry|duck/i, '#7f5fa0'], // purple
   [/lamb/i, '#8c6d4f'], // brown
   [/kid|child/i, '#7a8b2e'], // olive
 ];

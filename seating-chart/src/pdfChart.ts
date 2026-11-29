@@ -20,7 +20,7 @@ import { font, footer, INK, LINE, M, MUTED, newPage, PAPER, SOFT, today, toPdf, 
 
 type Meals = ReturnType<typeof mealColors>;
 /** Stats from the last export, for checking that nothing overlapped (read by tests). */
-export const lastChartStats = { minNameFont: Infinity, overlaps: 0, pages: 0, small: [] as string[] };
+export const lastChartStats = { minNameFont: Infinity, overlaps: 0, pages: 0, small: [] as string[], sharedName: 0, scales: [] as string[] };
 (globalThis as { __chartStats?: typeof lastChartStats }).__chartStats = lastChartStats;
 
 const WALL = '#2f3b37';
@@ -34,6 +34,7 @@ export async function seatingChartPdf(p: Project, paper: Paper = 'letter', opts:
   lastChartStats.minNameFont = Infinity;
   lastChartStats.overlaps = 0;
   lastChartStats.small = [];
+  lastChartStats.scales = [];
 
   const seated = Object.values(p.seating).flat().filter(Boolean).length;
   // 1. the whole venue (initials only); 2. the seating area enlarged, with first names
@@ -324,7 +325,8 @@ function mapPage(p: Project, pw: number, ph: number, meals: Meals, byId: Map<str
   }
   const foot = p.tables.map((t) => ({ t, poly: tableFootprint(t), top: tableTop(t) }));
 
-  // tables and their titles
+  // tables and their titles (one shared set of title sizes for the page)
+  const labelSz = sharedLabelSizes(ctx, p.tables, s);
   for (const t of p.tables) {
     tablePath(ctx, t, map);
     ctx.fillStyle = '#fff';
@@ -332,7 +334,7 @@ function mapPage(p: Project, pw: number, ph: number, meals: Meals, byId: Map<str
     ctx.strokeStyle = '#3c4a45';
     ctx.lineWidth = 0.8;
     ctx.stroke();
-    tableLabel(ctx, t, map, s);
+    tableLabel(ctx, t, map, labelSz);
   }
   const r = CHAIR_R * s;
   for (const c of chairs) drawChair(ctx, map(c.w), r, c.g, meals, c.g ? initials(c.g.name) : '', r * 1.0);
@@ -345,15 +347,22 @@ function mapPage(p: Project, pw: number, ph: number, meals: Meals, byId: Map<str
     return { x0: q.x - rr, y0: q.y - rr, x1: q.x + rr, y1: q.y + rr };
   });
   const hit = (a: { x0: number; y0: number; x1: number; y1: number }, bb: typeof a) => a.x0 < bb.x1 && a.x1 > bb.x0 && a.y0 < bb.y1 && a.y1 > bb.y0;
-  if (names) {
+  // names: one size for the whole page (the size nearly every name fits at); only names with no room for
+  // it are set smaller. A dry run finds that size, then the names are placed for real.
+  const freeCache = new Map<number, [number, boolean]>();
+  const placeNames = (cap: number, draw: boolean) => {
+    placed.length = 0;
+    const sizes: number[] = [];
     for (const [ci, c] of chairs.entries()) {
       if (!c.g) continue;
       const name = firstName(c.g.name) || c.g.name;
-      // free distance (ft) in front of the chair before another table, chair or the map edge
+      // free distance (ft) in front of the chair before another table, chair or the map edge (worked out once)
       const start = { x: c.w.x + c.n.x * (CHAIR_R + 0.15), y: c.w.y + c.n.y * (CHAIR_R + 0.15) };
       let free = 0,
         byChair = false;
-      for (let d = 0; d <= 12; d += 0.1) {
+      const cached = freeCache.get(ci);
+      if (cached) [free, byChair] = cached;
+      else for (let d = 0; d <= 12; d += 0.1) {
         const q = { x: start.x + c.n.x * d, y: start.y + c.n.y * d };
         const blockChair = chairs.some((o) => o !== c && Math.hypot(o.w.x - q.x, o.w.y - q.y) < CHAIR_R * 1.05);
         const blockTable = foot.some((f) => inPoly(q, f.top));
@@ -363,6 +372,7 @@ function mapPage(p: Project, pw: number, ph: number, meals: Meals, byId: Map<str
         }
         free = d;
       }
+      freeCache.set(ci, [free, byChair]);
       const fullAvail = free * s - 1.5; // pt along the normal
       const avail = (byChair ? free / 2 : free) * s - 1.5;
       // neighbours on the same side limit the other direction
@@ -398,7 +408,7 @@ function mapPage(p: Project, pw: number, ph: number, meals: Meals, byId: Map<str
       let f = 0,
         bx = box(2.6, 0);
       for (const o of options) {
-        let size = Math.min(7, o.len / w10, across / 1.15 - (o.shift ? 0.8 : 0));
+        let size = Math.min(cap, o.len / w10, across / 1.15 - (o.shift ? 0.8 : 0));
         let b2 = box(size, o.shift);
         while (size > 2.6 && !clear(b2)) b2 = box((size -= 0.2), o.shift);
         if (clear(b2) && size > f) {
@@ -408,11 +418,15 @@ function mapPage(p: Project, pw: number, ph: number, meals: Meals, byId: Map<str
       }
       if (!f) {
         f = 2.6;
-        lastChartStats.overlaps++;
+        if (draw) lastChartStats.overlaps++;
       }
-      lastChartStats.minNameFont = Math.min(lastChartStats.minNameFont, f);
-      if (f < 3.5) lastChartStats.small.push(`${name}@${c.t.label}:${f.toFixed(1)} avail=${avail.toFixed(1)} pitch=${pitch.toFixed(1)} ${horizontal ? 'h' : 'v'}`);
+      sizes.push(f);
+      if (draw) {
+        lastChartStats.minNameFont = Math.min(lastChartStats.minNameFont, f);
+        if (f < cap - 0.05) lastChartStats.small.push(`${name}@${c.t.label}:${f.toFixed(1)}<${cap.toFixed(1)}`);
+      }
       placed.push(bx);
+      if (!draw) continue;
       ctx.fillStyle = INK;
       font(ctx, f);
       ctx.textBaseline = 'middle';
@@ -427,6 +441,21 @@ function mapPage(p: Project, pw: number, ph: number, meals: Meals, byId: Map<str
       }
       ctx.textBaseline = 'alphabetic';
     }
+    return sizes;
+  };
+  if (names) {
+    // the largest size at which every name fits (all the same size); if none down to 4 pt, the size
+    // that leaves the fewest names smaller
+    let shared = 4,
+      fewest = Infinity;
+    for (let U = 6.5; U >= 4 - 1e-9; U -= 0.25) {
+      const sizes = placeNames(U, false);
+      const short = sizes.filter((x) => x < U - 0.01).length;
+      if (short < fewest) (fewest = short), (shared = U);
+      if (!short) break;
+    }
+    placeNames(shared, true);
+    lastChartStats.sharedName = shared;
   }
   ctx.restore();
   return pg;
@@ -446,8 +475,8 @@ function tableTop(t: Table): Pt[] {
   ].map((q) => toWorld(t, q));
 }
 
-/** Chinese name, English beneath, table number: along the long side, sized to stay inside the table. */
-function tableLabel(ctx: CanvasRenderingContext2D, t: Table, map: (q: Pt) => Pt, s: number) {
+/** How big a table's title lines can be and still sit inside the table (Chinese, English, number). */
+function labelFit(ctx: CanvasRenderingContext2D, t: Table, s: number) {
   const { main, sub } = tableTitle(t);
   const en = sub.replace(/\(.*?\)/g, '').trim();
   const num = hasTableName(t) ? t.label.toUpperCase() : '';
@@ -458,15 +487,43 @@ function tableLabel(ctx: CanvasRenderingContext2D, t: Table, map: (q: Pt) => Pt,
     font(ctx, 10, f);
     return Math.min(max, (len / Math.max(1, ctx.measureText(str).width)) * 10);
   };
-  let fMain = Math.min(fitW(main, 11, { serif: true }), depth * 0.5);
-  let fEn = en ? Math.min(fitW(en, 7, { serif: true, italic: true }), depth * 0.26) : 0;
-  let fNum = num ? Math.min(fitW(num, 6, { bold: true }), depth * 0.2) : 0;
-  // drop lines that would be too small to read rather than cram them
-  if (fNum < 3.2) fNum = 0;
-  if (fEn < 3.4) fEn = 0;
+  return {
+    main,
+    en,
+    num,
+    depth,
+    fMain: Math.min(fitW(main, 11, { serif: true }), depth * 0.5),
+    fEn: en ? Math.min(fitW(en, 7, { serif: true, italic: true }), depth * 0.26) : Infinity,
+    fNum: num ? Math.min(fitW(num, 6, { bold: true }), depth * 0.2) : Infinity,
+  };
+}
+
+/** Shared title sizes for a page: every table's Chinese name the same size, and likewise English and numbers. */
+function sharedLabelSizes(ctx: CanvasRenderingContext2D, tables: Table[], s: number) {
+  const fits = tables.map((t) => labelFit(ctx, t, s));
+  let fMain = Math.min(...fits.map((f) => f.fMain));
+  let fEn = Math.min(...fits.map((f) => f.fEn));
+  let fNum = Math.min(...fits.map((f) => f.fNum));
+  // a line too small to read is left out everywhere rather than squeezed in
+  if (!Number.isFinite(fEn) || fEn < 3.4) fEn = 0;
+  if (!Number.isFinite(fNum) || fNum < 3.2) fNum = 0;
+  const minDepth = Math.min(...fits.map((f) => f.depth));
   const total = () => fMain * 1.05 + (fEn ? fEn * 1.25 : 0) + (fNum ? fNum * 1.35 : 0);
-  while (total() > depth && fMain > 4) fMain -= 0.25;
-  if (total() > depth) (fNum = 0), (fEn = 0);
+  while (total() > minDepth && fMain > 4) fMain -= 0.25;
+  if (total() > minDepth) (fNum = 0), (fEn = 0);
+  return { fMain, fEn, fNum, total: total() };
+}
+
+/** Chinese name, English beneath, table number: along the long side, at the page's shared sizes. */
+function tableLabel(ctx: CanvasRenderingContext2D, t: Table, map: (q: Pt) => Pt, sz: ReturnType<typeof sharedLabelSizes>) {
+  const { main, sub } = tableTitle(t);
+  const en = sub.replace(/\(.*?\)/g, '').trim();
+  const num = hasTableName(t) ? t.label.toUpperCase() : '';
+  const fMain = sz.fMain,
+    fEn = en ? sz.fEn : 0,
+    fNum = num ? sz.fNum : 0;
+  const total = fMain * 1.05 + (fEn ? fEn * 1.25 : 0) + (fNum ? fNum * 1.35 : 0);
+  const round = t.shape === 'round' || t.shape === 'square';
   const c = map(t);
   let la = ((t.rotation % 180) + 180) % 180;
   if (la > 90) la -= 180;
@@ -475,7 +532,7 @@ function tableLabel(ctx: CanvasRenderingContext2D, t: Table, map: (q: Pt) => Pt,
   ctx.translate(c.x, c.y);
   if (along) ctx.rotate((la * Math.PI) / 180);
   ctx.textAlign = 'center';
-  let y = -total() / 2 + fMain * 0.85;
+  let y = -total / 2 + fMain * 0.85;
   ctx.fillStyle = INK;
   font(ctx, fMain, { serif: true });
   ctx.fillText(main, 0, y);
@@ -506,6 +563,8 @@ interface Entry {
 }
 
 const SEC_PAD = 10;
+/** Guest names are one size on a page: the smallest any name on it needs (set while a page is laid out). */
+const nameSize: { forced?: number; min: number } = { min: Infinity };
 const BADGE = 8;
 
 function entryFor(ctx: CanvasRenderingContext2D, seat: number, g: Guest | undefined, w: number, badge = true, small = false, oneLine = false): Entry {
@@ -515,11 +574,12 @@ function entryFor(ctx: CanvasRenderingContext2D, seat: number, g: Guest | undefi
   if (!g) {
     lines.push({ text: 'Empty seat', size: 8.5, italic: true, color: MUTED });
   } else {
-    // full name: shrink a little rather than break a word in two
-    let ns = small ? 8.5 : 9;
+    // full name: shrink a little rather than break a word in two (unless the page has fixed one size for all)
+    let ns = nameSize.forced ?? (small ? 8.5 : 9);
     const longestWord = () => Math.max(...g.name.split(/\s+/).map((wd) => ctx.measureText(wd).width));
     font(ctx, ns, { bold: true });
-    while (ns > 7 && longestWord() > tw) font(ctx, (ns -= 0.25), { bold: true });
+    if (nameSize.forced === undefined) while (ns > 7 && longestWord() > tw) font(ctx, (ns -= 0.25), { bold: true });
+    nameSize.min = Math.min(nameSize.min, ns);
     for (const l of wrap(ctx, g.name, tw)) lines.push({ text: l, size: ns, bold: true, color: INK });
     const alias = (g.aliases ?? []).join(' · ');
     if (alias) {
@@ -616,8 +676,10 @@ function drawEntry(ctx: CanvasRenderingContext2D, e: Entry, x: number, y: number
 interface Section {
   t: Table;
   h: number;
-  /** H: the card's height when drawn taller than it needs (to match its row); the drawing is centred in it */
-  draw: (pg: Page, x: number, y: number, w: number, H?: number) => void;
+  /** header height (title block), so cards in a row can line their contents up */
+  headH: number;
+  /** H: the card's height when drawn taller than it needs (to match its row); head: a shared header height */
+  draw: (pg: Page, x: number, y: number, w: number, H?: number, head?: number) => void;
 }
 
 const DIR_ARROW: Record<Side, string> = { top: '▲', bottom: '▼', left: '◀', right: '▶' };
@@ -925,7 +987,9 @@ function tableSection(p: Project, t0: Table, meals: Meals, byId: Map<string, Gue
   return {
     t,
     h,
-    draw: (pg, x, y, w, H = h) => {
+    headH,
+    draw: (pg, x, y, w, H = h, head?: number) => {
+      const hd = head ?? headH;
       const { ctx } = pg;
       ctx.fillStyle = SOFT;
       ctx.strokeStyle = LINE;
@@ -956,13 +1020,14 @@ function tableSection(p: Project, t0: Table, meals: Meals, byId: Map<string, Gue
       ctx.fillStyle = MUTED;
       font(ctx, MS, { bold: true });
       for (const l of metaLines) ctx.fillText(l, x + PAD, (yy += MS + 3));
-      yy = y + headH - 4;
+      yy = y + hd - 4;
       ctx.strokeStyle = LINE;
       ctx.beginPath();
       ctx.moveTo(x + PAD, yy);
       ctx.lineTo(x + w - PAD, yy);
       ctx.stroke();
-      drawBody(ctx, x, y + headH + Math.max(0, (H - h) / 2));
+      // in a row the contents start at the same height in every card
+      drawBody(ctx, x, y + hd + (head !== undefined ? 0 : Math.max(0, (H - h) / 2)));
     },
   };
 }
@@ -1228,42 +1293,65 @@ function tablePages(p: Project, pw: number, ph: number, meals: Meals, byId: Map<
   const marks = landmarksFor(p, plans);
   for (const [pi, plan] of plans.entries()) {
     const pageMarks = marks.get(pi) ?? [];
+    // build a page's cards twice if needed, so every guest name on the page is the same size
+    const build = <T,>(make: () => T) => {
+      nameSize.forced = undefined;
+      nameSize.min = Infinity;
+      let out = make();
+      const base = plan.kind === 'row' ? 8.5 : 9;
+      if (nameSize.min < base) {
+        nameSize.forced = nameSize.min;
+        out = make();
+      }
+      nameSize.forced = undefined;
+      return out;
+    };
     if (plan.kind === 'stack') {
-      // one above the other, as they're pushed together in the room; the whole row on one page when it fits,
-      // otherwise split as evenly as possible (a table is never split)
+      // one above the other, as they're pushed together in the room: the whole row on one page (shrunk a
+      // little if it's just too tall), otherwise split as evenly as possible (a table is never split)
       const n = plan.tables.length;
-      const secs = plan.tables.map((t, k) => tableSection(p, t, meals, byId, W, mctx, false, plan.turn ? { top: k > 0, bottom: k < n - 1 } : { top: k > 0, bottom: k < n - 1 }, true, plan.turn));
+      const secs = build(() => plan.tables.map((t, k) => tableSection(p, t, meals, byId, W, mctx, false, { top: k > 0, bottom: k < n - 1 }, true, plan.turn)));
       const avail = bottom - tablePageHeader(newPage(pw, ph), p, plan.tables, 'x', sub, meals); // below the title and the corner panel
       const total = secs.reduce((a, s2) => a + s2.h + 4, -4);
-      const parts = Math.max(1, Math.ceil(total / avail));
+      const MIN_SCALE = 0.8;
+      const parts = total <= avail || avail / total >= MIN_SCALE ? 1 : Math.ceil(total / avail);
       const per = Math.ceil(n / parts);
       for (let i = 0; i < n; i += per) {
         const chunk = secs.slice(i, i + per);
         const ts = plan.tables.slice(i, i + per);
-        let cur = start(ts, title(ts));
+        const cur = start(ts, title(ts));
         const h = chunk.reduce((a, s2) => a + s2.h + 4, -4);
-        let y = cur.top + Math.max(0, (bottom - cur.top - h) / 2);
-        drawMarks(cur.pg, pageMarks, M, y, W, h);
+        // everything on the page shrinks by the same amount, so sizes stay consistent
+        const f = Math.min(1, (bottom - cur.top) / h);
+        const sw = W * f,
+          sh = h * f;
+        const x0 = M + (W - sw) / 2;
+        const y0 = cur.top + Math.max(0, (bottom - cur.top - sh) / 2);
+        drawMarks(cur.pg, pageMarks, x0, y0, sw, sh);
+        const { ctx } = cur.pg;
+        ctx.save();
+        ctx.translate(x0, y0);
+        ctx.scale(f, f);
+        let y = 0;
         for (const s2 of chunk) {
-          if (y + s2.h > bottom && y > cur.top) {
-            cur = start(ts, title(ts));
-            y = cur.top;
-          }
-          s2.draw(cur.pg, M, y, W);
+          s2.draw(cur.pg, 0, y, W);
           y += s2.h + 4;
         }
+        ctx.restore();
+        lastChartStats.scales.push(`${title(ts)}:${f.toFixed(2)}`);
       }
       continue;
     }
     // separate tables side by side, same width and height, centred on the page
     const cw = (W - 2 * GAP) / 3;
-    const secs = plan.tables.map((t) => tableSection(p, t, meals, byId, cw, mctx));
+    const secs = build(() => plan.tables.map((t) => tableSection(p, t, meals, byId, cw, mctx)));
     const { pg, top } = start(plan.tables, title(plan.tables));
-    const rh = Math.max(...secs.map((s2) => s2.h));
+    const head = Math.max(...secs.map((s2) => s2.headH));
+    const rh = Math.max(...secs.map((s2) => s2.h - s2.headH)) + head;
     const rowW = secs.length * cw + (secs.length - 1) * GAP;
     const x0 = M + (W - rowW) / 2;
     const y0 = top + Math.max(0, (bottom - top - rh) / 2);
-    secs.forEach((s2, k) => s2.draw(pg, x0 + k * (cw + GAP), y0, cw, rh));
+    secs.forEach((s2, k) => s2.draw(pg, x0 + k * (cw + GAP), y0, cw, rh, head));
     drawMarks(pg, pageMarks, M, y0, W, rh);
   }
   return pages;

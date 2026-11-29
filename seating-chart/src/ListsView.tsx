@@ -6,6 +6,7 @@ import { backupJson, catererCsv, fileBase, guestListCsv, layoutJson, mealSummary
 import { lastName } from './util';
 import { Dialog, Icon, TextField } from './ui';
 import { guestListPdf, PAPER_LABEL, seatingChartPdf, type GuestSort, type GuestWho, type Paper } from './pdf';
+import { guestListCsvFor, guestListXlsx } from './guestExport';
 import { SearchBox, FilterSheet } from './GuestPanel';
 import type { Analysis } from './scoring';
 
@@ -269,20 +270,20 @@ function ExportPanel() {
       <header>
         <Icon name="file" />
         <h3 style={{ fontSize: 19 }}>{title}</h3>
-        <span className="badge">PDF</span>
+        <span className="badge">{k === 'guests' ? 'PDF · Excel · CSV' : 'PDF'}</span>
       </header>
       <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
         {desc}
       </p>
       <button className="btn primary" onClick={() => setPdf(k)}>
-        <Icon name="download" size="sm" /> Download PDF…
+        <Icon name="download" size="sm" /> {k === 'guests' ? 'Download…' : 'Download PDF…'}
       </button>
     </section>
   );
   return (
     <div className="cards">
       {pdfItem('chart', 'Seating chart & venue layout', 'The whole venue, the seating area with first names, then every table drawn as it sits in the room with each guest beside their chair, colour-coded by meal, children marked. Ready to print or send to the venue.')}
-      {pdfItem('guests', 'Guest list', 'A formatted table of guests A–Z (or by table): table name, meal, dietary needs and side, with page numbers and a repeated header on every page.')}
+      {pdfItem('guests', 'Guest list', 'Guests A–Z (or by table) with table name, meal, dietary needs and side: as a print-ready PDF table, or as an Excel or CSV file.')}
       <PdfDialog kind={pdf} onClose={() => setPdf(null)} />
       {item('chart', 'file', 'Seating chart', 'A single web page with the floor plan, tables, guest list A–Z and meal counts, to open in a browser.', () => saveFile(`${base}-seating-chart.html`, seatingChartHtml(project), 'text/html'))}
       {item('png', 'image', 'Floor plan image', 'High-resolution PNG of the room with table names and guest first names.', async () => saveFile(`${base}-floor-plan.png`, await planPng(project), 'image/png'))}
@@ -304,11 +305,15 @@ function PdfDialog({ kind, onClose }: { kind: 'chart' | 'guests' | null; onClose
   const [who, setWho] = useState<GuestWho>('attending');
   const [sort, setSort] = useState<GuestSort>('name');
   const [busy, setBusy] = useState(false);
+  const [format, setFormat] = useState<'pdf' | 'xlsx' | 'csv'>('pdf');
   const base = fileBase(project);
+  const isPdf = kind === 'chart' || format === 'pdf';
   async function go() {
     setBusy(true);
     try {
       if (kind === 'chart') await saveFile(`${base}-seating-chart.pdf`, await seatingChartPdf(project, paper, { names }), 'application/pdf');
+      else if (format === 'xlsx') await saveFile(`${base}-guest-list.xlsx`, guestListXlsx(project, who, sort), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      else if (format === 'csv') await saveFile(`${base}-guest-list.csv`, guestListCsvFor(project, who, sort), 'text/csv');
       else await saveFile(`${base}-guest-list.pdf`, await guestListPdf(project, paper, { who, sort }), 'application/pdf');
       onClose();
     } finally {
@@ -320,18 +325,29 @@ function PdfDialog({ kind, onClose }: { kind: 'chart' | 'guests' | null; onClose
     <Dialog
       open={!!kind}
       onClose={onClose}
-      title={kind === 'chart' ? 'Seating chart PDF' : 'Guest list PDF'}
+      title={kind === 'chart' ? 'Seating chart PDF' : 'Guest list'}
       footer={
         <>
           <button className="btn ghost" onClick={onClose}>
             Cancel
           </button>
           <button className="btn primary" disabled={busy} onClick={() => void go()}>
-            {busy ? <span className="spinner" /> : <Icon name="download" size="sm" />} {busy ? 'Making PDF…' : 'Download PDF'}
+            {busy ? <span className="spinner" /> : <Icon name="download" size="sm" />} {busy ? 'Making file…' : `Download ${isPdf ? 'PDF' : format === 'xlsx' ? 'Excel' : 'CSV'}`}
           </button>
         </>
       }
     >
+      {kind === 'guests' && (
+        <label className="field">
+          <span>Format</span>
+          <select className="input" value={format} onChange={(e) => setFormat(e.target.value as typeof format)}>
+            <option value="pdf">PDF (to print)</option>
+            <option value="xlsx">Excel (.xlsx)</option>
+            <option value="csv">CSV (for any spreadsheet)</option>
+          </select>
+        </label>
+      )}
+      {isPdf && (
       <label className="field">
         <span>Paper</span>
         <select className="input" value={paper} onChange={(e) => setPaper(e.target.value as Paper)}>
@@ -342,6 +358,7 @@ function PdfDialog({ kind, onClose }: { kind: 'chart' | 'guests' | null; onClose
           ))}
         </select>
       </label>
+      )}
       {kind === 'chart' ? (
         <>
           <label className="check">
