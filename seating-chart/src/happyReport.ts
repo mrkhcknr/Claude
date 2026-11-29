@@ -114,7 +114,8 @@ export function happinessReport(p: Project) {
     const atTable = here.items.filter((x: HappyItem) => AT_TABLE.has(x.prox));
     const atPoints = combine(atTable);
     const score = potential > 0 ? Math.round(100 * Math.max(0, Math.min(1, atPoints / potential))) : null;
-    const tension = here.items.filter((x) => x.pts < 0).map((x) => byId.get(x.other)!).filter(Boolean);
+    const tensionItems = here.items.filter((x) => x.pts < 0);
+    const tension = tensionItems.map((x) => byId.get(x.other)!).filter(Boolean);
 
     // close ties sitting at other tables, grouped by table
     const away = new Map<Id, Guest[]>();
@@ -147,7 +148,10 @@ export function happinessReport(p: Project) {
 
     // a short, plain reason
     const parts: string[] = [];
-    if (tension.length) parts.push(`seated with ${tension.map((x) => x.name).join(', ')} (tension)`);
+    const sameTable = tensionItems.filter((x) => AT_TABLE.has(x.prox)).map((x) => byId.get(x.other)?.name).filter(Boolean);
+    const nextTable = tensionItems.filter((x) => !AT_TABLE.has(x.prox)).map((x) => byId.get(x.other)?.name).filter(Boolean);
+    if (sameTable.length) parts.push(`seated with ${sameTable.join(', ')} (tension)`);
+    if (nextTable.length) parts.push(`at the next table along from ${nextTable.join(', ')} (tension)`);
     // a household of two with a child in it is parent and child, not partners
     const isChildPair = (x: HappyItem) => x.kind === 'partner' && (g.child || !!byId.get(x.other)?.child);
     const kindOf = (x: HappyItem) => (isChildPair(x) ? 'family' : x.kind);
