@@ -834,6 +834,9 @@ export function FloorPlan({ analysis }: { analysis: Analysis }) {
                       {guest && kidKind(guest) && (
                         <circle className="kid-ring" cx={wp.x} cy={wp.y} r={CHAIR_R + 0.22} fill="none" stroke={kidKind(guest) === 'hc' ? KID_HC : KID} strokeWidth={Math.max(0.22, 2.6 * k)} pointerEvents="none" />
                       )}
+                      {guest && kidKind(guest) === 'hc' && (
+                        <circle className="kid-ring" cx={wp.x} cy={wp.y} r={CHAIR_R + 0.22 + Math.max(0.32, 4 * k)} fill="none" stroke={KID_HC} strokeWidth={Math.max(0.18, 2 * k)} pointerEvents="none" />
+                      )}
                       {guest && camera.scale >= 7 && (
                         <text className="ini" x={wp.x} y={wp.y} textAnchor="middle" dominantBaseline="central" style={{ fontSize: CHAIR_R * 0.78 }}>
                           {initials(guest.name)}
@@ -1375,7 +1378,7 @@ function Legend({ project, colorOf }: { project: Project; colorOf: (g: Guest) =>
         const n = project.guests.filter((g) => g.rsvp !== 'no' && kidKind(g) === k).length;
         return n ? (
           <span key={k} className="row" style={{ gap: 5 }}>
-            <span className="dot" style={{ background: 'transparent', boxShadow: `inset 0 0 0 2.5px ${k === 'hc' ? KID_HC : KID}` }} />
+            <span className="dot" style={{ background: 'transparent', boxShadow: k === 'hc' ? `inset 0 0 0 1.5px ${KID_HC}, inset 0 0 0 3px #fff, inset 0 0 0 4.5px ${KID_HC}` : `inset 0 0 0 2.5px ${KID}` }} />
             {KID_LABEL[k]} {n}
           </span>
         ) : null;
