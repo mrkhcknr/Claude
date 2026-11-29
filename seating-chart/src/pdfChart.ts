@@ -47,7 +47,7 @@ export async function seatingChartPdf(p: Project, paper: Paper = 'letter', opts:
 }
 
 // ---------- shared bits ----------
-function legend(ctx: CanvasRenderingContext2D, p: Project, meals: Meals, x: number, y: number, maxW: number) {
+function legend(ctx: CanvasRenderingContext2D, p: Project, meals: Meals, x: number, y: number, maxW: number, vertical = false) {
   const items: { label: string; draw: (cx: number, cy: number) => void }[] = [];
   const dot = (color: string, dashed = false) => (cx: number, cy: number) => {
     ctx.beginPath();
@@ -82,6 +82,20 @@ function legend(ctx: CanvasRenderingContext2D, p: Project, meals: Meals, x: numb
     items.push({ label: `${KID_LABEL[k]}${n ? ` (${n})` : ''}`, draw: ring(k === 'hc' ? KID_HC : KID, k === 'hc') });
   }
   font(ctx, 8.5);
+  if (vertical) {
+    // one per line; returns the height, and the width needed in legendWidth
+    let cy = y;
+    legendWidth = 0;
+    for (const it of items) {
+      it.draw(x + 5.5, cy - 3);
+      ctx.fillStyle = INK;
+      font(ctx, 8.5);
+      ctx.fillText(it.label, x + 14, cy);
+      legendWidth = Math.max(legendWidth, 14 + ctx.measureText(it.label).width);
+      cy += 13;
+    }
+    return cy - y;
+  }
   let cx = x,
     cy = y;
   for (const it of items) {
@@ -98,6 +112,7 @@ function legend(ctx: CanvasRenderingContext2D, p: Project, meals: Meals, x: numb
   }
   return cy - y + 14;
 }
+let legendWidth = 0;
 const isSeated = (p: Project, id: string) => Object.values(p.seating).some((a) => a.includes(id));
 
 function header(pg: Page, title: string, sub: string) {
@@ -670,7 +685,8 @@ function tableSection(p: Project, t0: Table, meals: Meals, byId: Map<string, Gue
   const nbReal = neighbours(p, t0);
   const nb0: typeof nbReal = turn ? Object.fromEntries(Object.entries(nbReal).map(([d, v]) => [TURN[d as Side], v])) : nbReal;
   // neighbours already shown on the page (the tables stacked against this one) get no arrow
-  const nb = Object.fromEntries(Object.entries(nb0).filter(([d]) => !hide[d as Side])) as typeof nb0;
+  // the corner key shows where every table is, so cards carry no arrows to other tables
+  const nb = Object.fromEntries(Object.entries(nb0).filter(([d]) => !hide[d as Side] && false)) as typeof nb0;
   const { main, sub } = tableTitle(t);
   const filled = chairs.filter((c) => c.g).length;
   const kids = chairs.filter((c) => c.g && kidKind(c.g)).length;
@@ -1071,20 +1087,51 @@ function planPages(p: Project): PagePlan[] {
   return plans;
 }
 
-/** Page title on the left, the "where these tables are" key in the top-right corner; returns where content starts. */
-function tablePageHeader(pg: Page, p: Project, tables: Table[], title: string, sub: string) {
+/**
+ * Page title on the left; in the top-right corner, one boxed panel with the "where these tables are"
+ * key and the colour key side by side (measured first, so nothing in it overlaps). Returns where content starts.
+ */
+function tablePageHeader(pg: Page, p: Project, tables: Table[], title: string, sub: string, meals: Meals) {
   const { ctx } = pg;
-  const keyTop = 22;
-  const keyH = locator(ctx, p, tables, pg.w - M, keyTop, 125, 92);
+  const top = 22,
+    pad = 8,
+    gap = 12;
+  // measure the colour key
+  const scratch = newPage(10, 10).ctx;
+  const legH = legend(scratch, p, meals, 0, 0, 0, true);
+  const legW = legendWidth;
+  const capH = 11;
+  const mapW = 112,
+    mapH = Math.max(70, legH + capH);
+  const boxW = pad + mapW + gap + legW + pad,
+    boxH = pad + Math.max(mapH, legH + capH) + pad - 2;
+  const bx = pg.w - M - boxW,
+    by = top;
+  ctx.fillStyle = '#fbfcfb';
+  ctx.strokeStyle = LINE;
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, boxW, boxH, 6);
+  ctx.fill();
+  ctx.stroke();
+  locator(ctx, p, tables, bx + pad + mapW, by + pad, mapW, mapH);
+  ctx.fillStyle = MUTED;
+  font(ctx, 7, { bold: true });
+  ctx.fillText('COLOUR KEY', bx + pad + mapW + gap, by + pad + 7);
+  legend(ctx, p, meals, bx + pad + mapW + gap, by + pad + capH + 9, 0, true);
+  // title and note on the left, never running under the panel
+  const leftW = bx - M - 14;
+  let size = 20;
+  font(ctx, size, { serif: true });
+  while (size > 12 && ctx.measureText(title).width > leftW) font(ctx, --size, { serif: true });
   ctx.fillStyle = INK;
-  font(ctx, 20, { serif: true });
   ctx.fillText(title, M, M + 15);
   ctx.fillStyle = MUTED;
   font(ctx, 8.5);
-  const lines = wrap(ctx, sub, pg.w - 2 * M - 140);
+  const lines = wrap(ctx, sub, leftW);
   lines.forEach((l, k) => ctx.fillText(l, M, M + 30 + k * 11));
   const textBottom = M + 30 + (lines.length - 1) * 11 + 6;
-  return Math.max(textBottom, keyTop + keyH) + 8;
+  return Math.max(textBottom, by + boxH) + 10;
 }
 
 function tablePages(p: Project, pw: number, ph: number, meals: Meals, byId: Map<string, Guest>) {
@@ -1092,13 +1139,11 @@ function tablePages(p: Project, pw: number, ph: number, meals: Meals, byId: Map<
   const pages: Page[] = [];
   const GAP = 10;
   const W = pw - 2 * M;
-  const legendH = legend(mctx, p, meals, M, 0, W);
-  const bottom = ph - 36 - legendH - 2;
-  const sub = 'Left and right as seen on the venue map · chairs show each guest’s initials, coloured by meal';
+  const bottom = ph - 40;
+  const sub = 'Chairs show each guest’s initials, coloured by meal';
   const start = (tables: Table[], title: string) => {
     const pg = newPage(pw, ph);
-    legend(pg.ctx, p, meals, M, ph - 36 - legendH + 14, W);
-    const top = tablePageHeader(pg, p, tables, title, sub);
+    const top = tablePageHeader(pg, p, tables, title, sub, meals);
     pages.push(pg);
     return { pg, top };
   };
@@ -1110,7 +1155,7 @@ function tablePages(p: Project, pw: number, ph: number, meals: Meals, byId: Map<
       // otherwise split as evenly as possible (a table is never split)
       const n = plan.tables.length;
       const secs = plan.tables.map((t, k) => tableSection(p, t, meals, byId, W, mctx, false, plan.turn ? { top: k > 0, bottom: k < n - 1 } : { top: k > 0, bottom: k < n - 1 }, true, plan.turn));
-      const avail = bottom - tablePageHeader(newPage(pw, ph), p, plan.tables, 'x', sub); // below the title and the corner key
+      const avail = bottom - tablePageHeader(newPage(pw, ph), p, plan.tables, 'x', sub, meals); // below the title and the corner panel
       const total = secs.reduce((a, s2) => a + s2.h + 4, -4);
       const parts = Math.max(1, Math.ceil(total / avail));
       const per = Math.ceil(n / parts);
