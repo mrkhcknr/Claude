@@ -14,6 +14,7 @@ import { GuestsView } from './GuestsView';
 import { CrosscheckDialog } from './CrosscheckDialog';
 import { TagManager } from './TagManager';
 import { AutoSeatDialog, ImportDialog, OpenFileDialog, SettingsDialog } from './Dialogs';
+import { HappinessView } from './HappinessView';
 import { BrandMark, ConfirmHost, Icon, Menu, MenuItem } from './ui';
 import { backupJson, fileBase, saveFile, seatingChartHtml } from './exporters';
 import { setTableLang, tableName } from './store';
@@ -55,8 +56,11 @@ export function App() {
     window.addEventListener('app:open-layout', open);
     window.addEventListener('app:tags', tags);
     window.addEventListener('app:reset', reset);
+    const autoseat = () => setDlg('auto');
+    window.addEventListener('app:autoseat', autoseat);
     return () => {
       window.removeEventListener('app:reset', reset);
+      window.removeEventListener('app:autoseat', autoseat);
       window.removeEventListener('app:pick-seat', pickSeat);
       window.removeEventListener('app:show-details', showDetails);
       window.removeEventListener('app:close-details', closeDetails);
@@ -168,6 +172,9 @@ export function App() {
           <button aria-pressed={view === 'network'} onClick={() => setView('network')} aria-label="Social graph" title="Social graph">
             <Icon name="graph" size="sm" /> <span className="hide-sm">Social graph</span>
           </button>
+          <button aria-pressed={view === 'happiness'} onClick={() => setView('happiness')} aria-label="Happiness" title="Happiness scores by table and guest">
+            <Icon name="sparkle" size="sm" /> <span className="hide-sm">Happiness</span>
+          </button>
           <button aria-pressed={view === 'lists'} onClick={() => setView('lists')} aria-label="Lists & export" title="Lists & export">
             <Icon name="list" size="sm" /> <span className="hide-sm">Lists & export</span>
           </button>
@@ -246,6 +253,7 @@ export function App() {
       {view === 'plan' && <FloorPlan analysis={analysis} />}
       {view === 'guests' && <GuestsView analysis={analysis} />}
       {view === 'network' && <NetworkView analysis={analysis} />}
+      {view === 'happiness' && <HappinessView />}
       {view === 'lists' && <ListsView analysis={analysis} />}
       <Inspector analysis={analysis} onAutoSeat={(tab) => setDlg(tab ?? 'auto')} onSettings={() => setDlg('settings')} />
 
@@ -254,7 +262,7 @@ export function App() {
           <Icon name="users" size="sm" /> Guests
         </button>
         <button className="btn ghost" aria-pressed={mpane === 'stage'} onClick={() => ((lastPane.current = 'stage'), setMpane('stage'))}>
-          <Icon name="plan" size="sm" /> {view === 'plan' ? 'Plan' : view === 'network' ? 'Graph' : view === 'guests' ? 'Table' : 'Lists'}
+          <Icon name="plan" size="sm" /> {view === 'plan' ? 'Plan' : view === 'network' ? 'Graph' : view === 'guests' ? 'Table' : view === 'happiness' ? 'Happiness' : 'Lists'}
         </button>
         <button className="btn ghost" aria-pressed={mpane === 'details'} onClick={() => setMpane('details')}>
           <Icon name="info" size="sm" /> Details{selection && mpane !== 'details' && <span className="tab-dot" aria-label="(something selected)" />}

@@ -2686,3 +2686,189 @@ td .tsub {
   flex-direction: column-reverse;
   border-radius: 14px;
 }
+/* ---------- happiness view ---------- */
+.happy-summary {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.happy-overall {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.happy-overall .num {
+  font-family: var(--serif, Georgia, serif);
+  font-size: 34px;
+  line-height: 1;
+}
+.happy-bands,
+.happy-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.band-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.band-chip.static {
+  cursor: default;
+}
+.band-chip.on {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.band-chip::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--band, var(--line-2));
+}
+.band-tension { --band: #c0392b; }
+.band-isolated { --band: #e67e22; }
+.band-missing { --band: #d4a017; }
+.band-fine { --band: #7f8c8d; }
+.band-thriving { --band: #2e8b57; }
+.band-unknown { --band: #b8c2bd; }
+.hv-list {
+  display: grid;
+  gap: 8px;
+}
+.happy-table {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.happy-table-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(120px, 0.9fr) minmax(0, 1.1fr) auto auto;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 10px 14px;
+  background: none;
+  border: 0;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.happy-table-head.static {
+  grid-template-columns: 1fr auto;
+  cursor: default;
+}
+.happy-name b {
+  font-family: var(--serif, Georgia, serif);
+  font-weight: 400;
+  font-size: 16px;
+}
+.happy-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.happy-bar {
+  display: inline-block;
+  width: 90px;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  overflow: hidden;
+  flex: none;
+}
+.happy-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+}
+.happy-ties .ok { color: var(--ok); }
+.happy-ties .warn { color: #b07d10; }
+.happy-ties .bad { color: var(--bad); }
+.happy-guests {
+  border-top: 1px solid var(--line);
+  padding: 6px 14px 10px;
+  display: grid;
+  gap: 4px;
+}
+.happy-guest {
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr) auto;
+  grid-template-areas: 'score who band' '. actions actions';
+  gap: 4px 12px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.happy-guests .happy-guest {
+  border: 0;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.happy-who {
+  min-width: 0;
+  grid-area: who;
+}
+.happy-guest > .happy-score {
+  grid-area: score;
+}
+.happy-guest > .band-chip {
+  grid-area: band;
+}
+.happy-score b {
+  color: var(--ink);
+}
+.happy-reason {
+  display: block;
+  margin-top: 2px;
+}
+.happy-actions {
+  grid-area: actions;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.happy-actions:empty {
+  display: none;
+}
+.happy-actions select {
+  width: auto;
+  max-width: 200px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+.happy-pair {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+@media (max-width: 640px) {
+  .happy-table-head {
+    grid-template-columns: 1fr auto;
+  }
+  .happy-weak,
+  .happy-ties {
+    grid-column: 1 / -1;
+  }
+  .happy-guest {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'who band' 'score score' 'actions actions';
+  }
+}

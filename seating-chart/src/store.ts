@@ -31,7 +31,7 @@ export const emptyProject = (): Project => ({
   settings: defaultSettings(),
 });
 
-export type View = 'plan' | 'guests' | 'network' | 'lists';
+export type View = 'plan' | 'guests' | 'network' | 'happiness' | 'lists';
 
 export interface Camera {
   /** world (ft) coordinate at the canvas origin */
