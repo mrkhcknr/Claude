@@ -361,7 +361,7 @@ function segDist(p: Pt, a: Pt, b: Pt) {
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
-function inPoly(p: Pt, poly: Pt[]) {
+export function inPoly(p: Pt, poly: Pt[]) {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const a = poly[i],

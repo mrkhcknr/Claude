@@ -34,7 +34,7 @@ export const FIELD_LABEL: Record<Field, string> = {
   meal: 'Meal choice',
   dietary: 'Dietary / allergies',
   child: 'Child / age',
-  childSeat: 'Child seat (high chair / booster)',
+  childSeat: 'High chair',
   accessible: 'Accessibility',
   notes: 'Notes',
   table: 'Table (existing)',

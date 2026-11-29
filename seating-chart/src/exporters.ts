@@ -42,7 +42,7 @@ export const rsvpLabel = (g: Guest) => (g.rsvp === 'yes' ? 'Attending' : g.rsvp 
 
 export function guestListCsv(p: Project) {
   const idx = seatIndex(p);
-  const rows: unknown[][] = [['Guest', 'Also known as', 'Table (中文)', 'Table (English)', 'Table number', 'Seat', 'Meal', 'Dietary / allergies', 'RSVP', 'Side', 'Groups', 'Household', 'Child', 'Child seat', 'Notes']];
+  const rows: unknown[][] = [['Guest', 'Also known as', 'Table (中文)', 'Table (English)', 'Table number', 'Seat', 'Meal', 'Dietary / allergies', 'RSVP', 'Side', 'Groups', 'Household', 'Child', 'High chair', 'Notes']];
   const party = new Map<string, string[]>();
   for (const g of p.guests) if (g.party) party.set(g.party, [...(party.get(g.party) ?? []), g.name]);
   for (const g of [...p.guests].sort(byLast)) {
@@ -56,7 +56,7 @@ export const sortTables = (ts: Table[]) => [...ts].sort((a, b) => a.label.locale
 
 export function tablesCsv(p: Project) {
   const byId = new Map(p.guests.map((g) => [g.id, g]));
-  const rows: unknown[][] = [['Table number', 'Table (中文)', 'Table (English)', 'Seat', 'Guest', 'Meal', 'Dietary / allergies', 'Child seat']];
+  const rows: unknown[][] = [['Table number', 'Table (中文)', 'Table (English)', 'Seat', 'Guest', 'Meal', 'Dietary / allergies', 'High chair']];
   for (const t of sortTables(p.tables)) (p.seating[t.id] ?? []).forEach((gid, i) => {
     const g = gid ? byId.get(gid) : undefined;
     rows.push([t.label, t.nameZh ?? '', t.nameEn ?? '', i + 1, g?.name ?? '(empty)', g?.meal ?? '', g?.dietary ?? '', g?.childSeat ? 'Yes' : '']);

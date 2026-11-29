@@ -57,7 +57,7 @@ const COLS: { c: Col; label: string }[] = [
   { c: "tags", label: "Groups & tags" },
   { c: "table", label: "Table · seat" },
   { c: "child", label: "Child" },
-  { c: "childSeat", label: "Child seat" },
+  { c: "childSeat", label: "High chair" },
   { c: "pin", label: "Pinned seat" },
   { c: "ties", label: "Ties" },
   { c: "sources", label: "Imported lists" },
@@ -211,7 +211,7 @@ export function GuestsView({ analysis }: { analysis: Analysis }) {
       "Table",
       "Seat",
       "Child",
-      "Child seat",
+      "High chair",
       "Notes",
       ...labels.map((l) => `${l} meal`),
       "Discrepancies",
@@ -409,9 +409,9 @@ export function GuestsView({ analysis }: { analysis: Analysis }) {
                 {show("childSeat") && (
                   <th
                     className="flag-col"
-                    title="Needs a child seat (high chair or booster) at their place"
+                    title="Needs a high chair at their place"
                   >
-                    Child seat
+                    High chair
                   </th>
                 )}
                 {show("pin") && (
@@ -591,7 +591,7 @@ export function GuestsView({ analysis }: { analysis: Analysis }) {
                         {g.child ? (
                           <input
                             type="checkbox"
-                            aria-label={`${g.name} needs a child seat`}
+                            aria-label={`${g.name} needs a high chair`}
                             checked={!!g.childSeat}
                             onChange={(e) =>
                               updateGuests([g.id], {

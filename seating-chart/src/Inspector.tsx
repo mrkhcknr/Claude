@@ -409,7 +409,7 @@ function TableInspector({ t, analysis }: { t: Table; analysis: Analysis }) {
                   <button className="btn ghost sm" style={{ justifyContent: 'flex-start', padding: '2px 4px' }} onClick={() => setSelection({ type: 'guest', ids: [g.id] })}>
                     <span className={`dot side-${g.side || 'none'}`} /> {g.name}
                     {g.meal && <span className="muted">· {g.meal}</span>}
-                    {g.childSeat && <span className="badge">Child seat</span>}
+                    {g.childSeat && <span className="badge">High chair</span>}
                   </button>
                 ) : (
                   <span>Empty</span>
@@ -898,7 +898,7 @@ function GuestInspector({ g, analysis }: { g: Guest; analysis: Analysis }) {
           </label>
           {g.child && (
             <label className="check">
-              <input type="checkbox" checked={!!g.childSeat} onChange={(e) => set({ childSeat: e.target.checked })} /> Needs a child seat (high chair or booster)
+              <input type="checkbox" checked={!!g.childSeat} onChange={(e) => set({ childSeat: e.target.checked })} /> Needs a high chair
             </label>
           )}
         </div>

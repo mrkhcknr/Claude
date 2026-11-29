@@ -31,10 +31,11 @@ import { CHAIR_R, isCircular, projectBounds, rotate, seatLocal, snapToWall, tabl
 import { useDrag, startGuestDrag, cancelGuestDrag } from './dnd';
 import { planBlockMove, setPickMode, usePick } from './seatMove';
 import { onSafariPinch, wheelIntent } from './wheel';
+import { KID, KID_HC, KID_LABEL, mealColors, NO_MEAL, NO_MEAL_LABEL, kidKind } from './seatColors';
 import { useFilters, guestMatcher, allTags } from './filters';
 import { tagColor as tagColorFor } from './tags';
 import { buildAffinity, groupTags, type Analysis } from './scoring';
-import { clamp, firstName, fmtLen, hueColor, initials, shortLatin, snapTo, uid } from './util';
+import { clamp, firstName, fmtLen, initials, shortLatin, snapTo, uid } from './util';
 import { Icon, Menu, MenuItem, NumField } from './ui';
 
 /** Loose view over tables and room elements for handle maths. */
@@ -829,6 +830,10 @@ export function FloorPlan({ analysis }: { analysis: Analysis }) {
                       {/* a generous, invisible drop zone: chairs are only a few pixels wide when zoomed out */}
                       <circle className="seat-hit" cx={wp.x} cy={wp.y} r={CHAIR_R * 1.6} />
                       <circle className="chair" cx={wp.x} cy={wp.y} r={over ? CHAIR_R * 1.35 : CHAIR_R} strokeWidth={1.1 * k} />
+                      {/* children: a thick ring, blue without a high chair, purple with one */}
+                      {guest && kidKind(guest) && (
+                        <circle className="kid-ring" cx={wp.x} cy={wp.y} r={CHAIR_R + 0.22} fill="none" stroke={kidKind(guest) === 'hc' ? KID_HC : KID} strokeWidth={Math.max(0.22, 2.6 * k)} pointerEvents="none" />
+                      )}
                       {guest && camera.scale >= 7 && (
                         <text className="ini" x={wp.x} y={wp.y} textAnchor="middle" dominantBaseline="central" style={{ fontSize: CHAIR_R * 0.78 }}>
                           {initials(guest.name)}
@@ -846,7 +851,7 @@ export function FloorPlan({ analysis }: { analysis: Analysis }) {
                           {firstName(guest.name)}
                         </text>
                       )}
-                      <title>{guest ? `${guest.name}${guest.childSeat ? ' · child seat' : ''} · ${Math.round(happy.byGuest.get(guest.id)?.points ?? 0)} pts${guest.meal ? ' · ' + guest.meal : ''}${guest.dietary ? ' · ' + guest.dietary : ''}` : `Empty seat ${i + 1}`}</title>
+                      <title>{guest ? `${guest.name}${guest.childSeat ? ' · high chair' : ''} · ${Math.round(happy.byGuest.get(guest.id)?.points ?? 0)} pts${guest.meal ? ' · ' + guest.meal : ''}${guest.dietary ? ' · ' + guest.dietary : ''}` : `Empty seat ${i + 1}`}</title>
                     </g>
                   );
                 })}
@@ -1334,10 +1339,15 @@ function Legend({ project, colorOf }: { project: Project; colorOf: (g: Guest) =>
   const items: { label: string; color: string }[] = [];
   if (s.colorBy === 'side' || !['side', 'meal', 'group'].includes(s.colorBy)) {
     items.push({ label: s.partner1, color: 'var(--p1)' }, { label: s.partner2, color: 'var(--p2)' }, { label: 'Both', color: 'var(--both)' });
+  } else if (s.colorBy === 'meal') {
+    const mc = mealColors(project);
+    for (const m of mc.meals) items.push({ label: `${m} ${mc.count.get(m)}`, color: mc.of({ meal: m }) });
+    const none = project.guests.filter((g) => g.rsvp !== 'no' && !g.meal.trim()).length;
+    if (none) items.push({ label: `${NO_MEAL_LABEL} ${none}`, color: NO_MEAL });
   } else {
     const seen = new Map<string, string>();
     for (const g of project.guests) {
-      const key = s.colorBy === 'meal' ? g.meal || 'No meal yet' : groupTags(g)[0] || 'No group';
+      const key = groupTags(g)[0] || 'No group';
       if (!seen.has(key)) seen.set(key, colorOf(g));
     }
     for (const [label, color] of [...seen].slice(0, 8)) items.push({ label, color });
@@ -1361,6 +1371,15 @@ function Legend({ project, colorOf }: { project: Project; colorOf: (g: Guest) =>
           {i.label}
         </span>
       ))}
+      {(['kid', 'hc'] as const).map((k) => {
+        const n = project.guests.filter((g) => g.rsvp !== 'no' && kidKind(g) === k).length;
+        return n ? (
+          <span key={k} className="row" style={{ gap: 5 }}>
+            <span className="dot" style={{ background: 'transparent', boxShadow: `inset 0 0 0 2.5px ${k === 'hc' ? KID_HC : KID}` }} />
+            {KID_LABEL[k]} {n}
+          </span>
+        ) : null;
+      })}
     </div>
   );
 }
@@ -1446,6 +1465,7 @@ function snapEndpoint(p: Project, q: Pt, reach: number, skip?: Id): Pt | null {
 export function seatColorFn(p: Project) {
   const s = p.settings;
   const keys = new Map<string, number>();
+  const meals = mealColors(p);
   const keyOf = (g: Guest) => (s.colorBy === 'meal' ? g.meal || '' : groupTags(g)[0] || '');
   if (s.colorBy === 'group') allTags(p).forEach((t, i) => keys.set(t.label.toLowerCase(), i));
   for (const g of p.guests) {
@@ -1456,7 +1476,7 @@ export function seatColorFn(p: Project) {
     if (s.colorBy === 'side') return g.side === 'partner1' ? 'var(--p1)' : g.side === 'partner2' ? 'var(--p2)' : g.side === 'both' ? 'var(--both)' : 'var(--none)';
     const k = keyOf(g);
     if (!k) return 'var(--none)';
-    return s.colorBy === 'group' ? tagColorFor(p, k, keys.get(k)!) : hueColor(keys.get(k)!);
+    return s.colorBy === 'group' ? tagColorFor(p, k, keys.get(k)!) : meals.of(g);
   };
 }
 

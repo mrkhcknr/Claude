@@ -10,35 +10,66 @@
  *  - guestListPdf: the guest list as a table (name, table, seat, meal, dietary, RSVP),
  *    with a repeated header row and page numbers.
  */
-import type { Guest, Project, Table } from './types';
-import { byLast, planSvg, rsvpLabel, seatIndex, sideLabel, sortTables, tableFootprint } from './exporters';
-import { projectBounds } from './geometry';
+import type { Project } from './types';
+import { byLast, rsvpLabel, seatIndex, sideLabel, sortTables } from './exporters';
 import { hasTableName, tableTitle } from './store';
+import { KID, KID_HC, mealColors, NO_MEAL, kidKind } from './seatColors';
+export { seatingChartPdf } from './pdfChart';
 
 export type Paper = 'letter' | 'a4' | 'tabloid';
 /** Page sizes in points (1/72 in), portrait. */
-const PAPER: Record<Paper, [number, number]> = { letter: [612, 792], a4: [595.28, 841.89], tabloid: [792, 1224] };
+export const PAPER: Record<Paper, [number, number]> = { letter: [612, 792], a4: [595.28, 841.89], tabloid: [792, 1224] };
 export const PAPER_LABEL: Record<Paper, string> = { letter: 'US Letter (8.5 × 11 in)', a4: 'A4', tabloid: 'Tabloid (11 × 17 in)' };
 
 const DPI = 220;
 const K = DPI / 72;
-const SERIF = `Georgia, 'Times New Roman', 'Songti TC', 'Noto Serif TC', 'Noto Serif CJK TC', 'PMingLiU', serif`;
-const SANS = `-apple-system, 'Segoe UI', 'Helvetica Neue', Arial, 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans TC', 'Noto Sans CJK TC', sans-serif`;
-const INK = '#1f2a26',
+export const SERIF = `Georgia, 'Times New Roman', 'Songti TC', 'Noto Serif TC', 'Noto Serif CJK TC', 'PMingLiU', serif`;
+export const SANS = `-apple-system, 'Segoe UI', 'Helvetica Neue', Arial, 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans TC', 'Noto Sans CJK TC', sans-serif`;
+export const INK = '#1f2a26',
   MUTED = '#6b7a74',
   LINE = '#d9e0dc',
   SOFT = '#f4f6f5',
   ACCENT = '#3d6b5c';
-const M = 40; // page margin, pt
+
+/** Split text into lines that fit a width: at spaces, between Chinese characters, and inside very long words. */
+export function wrap(ctx: CanvasRenderingContext2D, s: string, w: number): string[] {
+  // a Chinese character keeps any closing punctuation after it (）、，。」) on the same line
+  const tokens = s.match(/[\u3000-\u9fff\uff00-\uffef][）)」』】、，。！？：；]*|[^\s\u3000-\u9fff\uff00-\uffef]+\s*|\s+/g) ?? [];
+  const lines: string[] = [];
+  let cur = '';
+  const push = () => {
+    if (cur.trim()) lines.push(cur.trimEnd());
+    cur = '';
+  };
+  for (let tok of tokens) {
+    if (ctx.measureText(cur + tok.trimEnd()).width <= w) {
+      cur += tok;
+      continue;
+    }
+    if (cur.trim()) push();
+    tok = tok.trimStart();
+    // a single word wider than the line: break it by characters
+    while (ctx.measureText(tok.trimEnd()).width > w && tok.length > 1) {
+      let n = tok.length - 1;
+      while (n > 1 && ctx.measureText(tok.slice(0, n)).width > w) n--;
+      lines.push(tok.slice(0, n));
+      tok = tok.slice(n);
+    }
+    cur = tok;
+  }
+  push();
+  return lines.length ? lines : [''];
+}
+export const M = 40; // page margin, pt
 
 // ---------- a canvas page, drawn in points ----------
-interface Page {
+export interface Page {
   w: number;
   h: number;
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
 }
-function newPage(w: number, h: number): Page {
+export function newPage(w: number, h: number): Page {
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(w * K);
   canvas.height = Math.round(h * K);
@@ -49,185 +80,23 @@ function newPage(w: number, h: number): Page {
   ctx.textBaseline = 'alphabetic';
   return { w, h, canvas, ctx };
 }
-const font = (ctx: CanvasRenderingContext2D, size: number, opts: { serif?: boolean; bold?: boolean; italic?: boolean } = {}) =>
+export const font = (ctx: CanvasRenderingContext2D, size: number, opts: { serif?: boolean; bold?: boolean; italic?: boolean } = {}) =>
   (ctx.font = `${opts.italic ? 'italic ' : ''}${opts.bold ? '600 ' : ''}${size}px ${opts.serif ? SERIF : SANS}`);
-/** Text cut to fit a width, with an ellipsis. */
-function fit(ctx: CanvasRenderingContext2D, s: string, w: number) {
-  if (ctx.measureText(s).width <= w) return s;
-  let lo = 0,
-    hi = s.length;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (ctx.measureText(s.slice(0, mid) + '…').width <= w) lo = mid;
-    else hi = mid - 1;
-  }
-  return s.slice(0, lo).trimEnd() + '…';
-}
-function text(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, maxW?: number, align: CanvasTextAlign = 'left') {
+/** Draw one line of text. Width is never cut: callers wrap long text with wrap() first. */
+export function text(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, _maxW?: number, align: CanvasTextAlign = 'left') {
+  void _maxW;
   ctx.textAlign = align;
-  ctx.fillText(maxW ? fit(ctx, s, maxW) : s, x, y);
+  ctx.fillText(s, x, y);
   ctx.textAlign = 'left';
 }
-function footer(pg: Page, left: string, n: number, total: number) {
+export function footer(pg: Page, left: string, n: number, total: number) {
   const { ctx } = pg;
   ctx.fillStyle = MUTED;
   font(ctx, 8);
   text(ctx, left, M, pg.h - 22, pg.w / 2);
   text(ctx, `Page ${n} of ${total}`, pg.w - M, pg.h - 22, undefined, 'right');
 }
-const today = () => new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-
-// ---------- seating chart ----------
-async function svgImage(svg: string) {
-  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-  try {
-    const img = new Image();
-    await new Promise<void>((res, rej) => {
-      img.onload = () => res();
-      img.onerror = () => rej(new Error('Could not draw the floor plan'));
-      img.src = url;
-    });
-    return img;
-  } finally {
-    // the image is decoded by now; the URL can go
-    setTimeout(() => URL.revokeObjectURL(url), 0);
-  }
-}
-
-interface Card {
-  t: Table;
-  rows: { seat: number; g: Guest }[];
-  h: number;
-}
-
-export async function seatingChartPdf(p: Project, paper: Paper = 'letter', opts: { names?: boolean } = {}) {
-  const [pw, ph] = PAPER[paper];
-  const pages: Page[] = [];
-  const byId = new Map(p.guests.map((g) => [g.id, g]));
-  const seated = Object.values(p.seating).flat().filter(Boolean).length;
-
-  // 1. the whole venue; 2. the seating area enlarged, so names are readable in print
-  pages.push(await planPage(p, pw, ph, { names: opts.names, title: p.name || 'Seating chart', sub: `Seating chart · ${seated} guests at ${p.tables.length} tables · ${today()}` }));
-  if (p.tables.length) {
-    const pts = p.tables.flatMap((t) => tableFootprint(t));
-    const pad = 5;
-    const bounds = { x0: Math.min(...pts.map((q) => q.x)) - pad, y0: Math.min(...pts.map((q) => q.y)) - pad, x1: Math.max(...pts.map((q) => q.x)) + pad, y1: Math.max(...pts.map((q) => q.y)) + pad };
-    const all = projectBounds(p);
-    // only worth a page when the tables take up clearly less of the room than the whole plan
-    if ((bounds.x1 - bounds.x0) * (bounds.y1 - bounds.y0) < 0.6 * (all.x1 - all.x0) * (all.y1 - all.y0))
-      pages.push(await planPage(p, pw, ph, { names: opts.names, title: 'Seating area', sub: 'Enlarged so every name can be read', bounds }));
-  }
-
-  // 2. table cards, two columns, flowing onto as many portrait pages as needed
-  const cards: Card[] = sortTables(p.tables)
-    .map((t) => {
-      const rows = (p.seating[t.id] ?? []).map((gid, i) => ({ seat: i + 1, g: gid ? byId.get(gid) : undefined })).filter((r): r is { seat: number; g: Guest } => !!r.g);
-      const en = tableTitle(t).sub;
-      const head = 22 + (en ? 14 : 0) + 12;
-      return { t, rows, h: head + Math.max(1, rows.length) * 15 + 14 };
-    })
-    .filter((c) => c.rows.length || p.tables.length <= 40);
-  const colGap = 16,
-    colW = (pw - 2 * M - colGap) / 2,
-    top = M + 40,
-    bottom = ph - 44;
-  let pg: Page | null = null;
-  const cols = [0, 0];
-  const startPage = () => {
-    pg = newPage(pw, ph);
-    const { ctx } = pg;
-    ctx.fillStyle = INK;
-    font(ctx, 16, { serif: true });
-    text(ctx, 'Tables', M, M + 12);
-    ctx.fillStyle = MUTED;
-    font(ctx, 9);
-    text(ctx, p.name, pw - M, M + 11, pw / 2, 'right');
-    ctx.strokeStyle = LINE;
-    ctx.lineWidth = 0.75;
-    ctx.beginPath();
-    ctx.moveTo(M, M + 22);
-    ctx.lineTo(pw - M, M + 22);
-    ctx.stroke();
-    cols[0] = cols[1] = top;
-    pages.push(pg);
-  };
-  startPage();
-  for (const c of cards) {
-    // shortest column first; new page when it doesn't fit
-    let col = cols[0] <= cols[1] ? 0 : 1;
-    if (cols[col] + c.h > bottom) {
-      const other = 1 - col;
-      if (cols[other] + c.h <= bottom) col = other;
-      else {
-        startPage();
-        col = 0;
-      }
-    }
-    drawCard(pg!, c, M + col * (colW + colGap), cols[col], colW);
-    cols[col] += c.h + 12;
-  }
-
-  const total = pages.length;
-  pages.forEach((x, i) => footer(x, `${p.name} · seating chart`, i + 1, total));
-  return toPdf(pages);
-}
-
-function drawCard(pg: Page, c: Card, x: number, y: number, w: number) {
-  const { ctx } = pg;
-  const { main, sub } = tableTitle(c.t);
-  // card
-  ctx.fillStyle = SOFT;
-  ctx.strokeStyle = LINE;
-  ctx.lineWidth = 0.75;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, c.h, 6);
-  ctx.fill();
-  ctx.stroke();
-  const pad = 12;
-  // title: Chinese, English beneath; table number and count on the right
-  const kids = c.rows.filter((r) => r.g.childSeat).length;
-  const right = `${hasTableName(c.t) ? c.t.label.toUpperCase() + '  ·  ' : ''}${kids ? `${kids} CHILD SEAT${kids > 1 ? 'S' : ''}  ·  ` : ''}${c.rows.length}/${c.t.seats}`;
-  font(ctx, 8.5, { bold: true });
-  const rw = ctx.measureText(right).width;
-  ctx.fillStyle = MUTED;
-  text(ctx, right, x + w - pad, y + 20, undefined, 'right');
-  ctx.fillStyle = INK;
-  font(ctx, 15, { serif: true });
-  text(ctx, main, x + pad, y + 22, w - 2 * pad - rw - 8);
-  let yy = y + 22;
-  if (sub) {
-    font(ctx, 10, { serif: true, italic: true });
-    ctx.fillStyle = '#3d4a45';
-    text(ctx, sub, x + pad, yy + 14, w - 2 * pad);
-    yy += 14;
-  }
-  ctx.strokeStyle = LINE;
-  ctx.beginPath();
-  ctx.moveTo(x + pad, yy + 8);
-  ctx.lineTo(x + w - pad, yy + 8);
-  ctx.stroke();
-  yy += 8;
-  // guests by seat
-  if (!c.rows.length) {
-    ctx.fillStyle = MUTED;
-    font(ctx, 9, { italic: true });
-    text(ctx, 'No one seated yet', x + pad, yy + 15);
-    return;
-  }
-  for (const r of c.rows) {
-    yy += 15;
-    ctx.fillStyle = MUTED;
-    font(ctx, 8);
-    text(ctx, String(r.seat), x + pad + 10, yy, undefined, 'right');
-    const meal = [r.g.childSeat ? 'Child seat' : '', r.g.meal, r.g.dietary.trim()].filter(Boolean).join(' · ');
-    font(ctx, 8);
-    const mealW = meal ? Math.min(ctx.measureText(meal).width, w * 0.42) : 0;
-    if (meal) text(ctx, meal, x + w - pad, yy, w * 0.42, 'right');
-    ctx.fillStyle = INK;
-    font(ctx, 9.5);
-    text(ctx, r.g.name, x + pad + 18, yy, w - 2 * pad - 18 - mealW - 8);
-  }
-}
+export const today = () => new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
 
 // ---------- guest list ----------
 export type GuestWho = 'attending' | 'invited' | 'all';
@@ -260,8 +129,8 @@ export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { 
     { key: 'name', label: 'Guest', w: 0.25 },
     { key: 'table', label: 'Table', w: 0.26 },
     { key: 'seat', label: 'Seat', w: 0.065, align: 'right' },
-    { key: 'meal', label: 'Meal', w: 0.14 },
-    ...(showDiet ? [{ key: 'diet', label: 'Dietary & needs', w: 0.14 }] : []),
+    { key: 'meal', label: 'Meal', w: 0.17 },
+    ...(showDiet ? [{ key: 'diet', label: 'Dietary & needs', w: 0.13 }] : []),
     ...(showSide ? [{ key: 'side', label: 'Side', w: 0.1 }] : []),
     ...(showRsvp ? [{ key: 'rsvp', label: 'RSVP', w: 0.1 }] : []),
   ];
@@ -275,8 +144,57 @@ export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { 
     cx += c.w;
   }
 
-  const rowH = 26,
-    headH = 22;
+  const headH = 22;
+  const meals = mealColors(p);
+  const mctx = newPage(10, 10).ctx;
+  type Ln = { text: string; size: number; bold?: boolean; italic?: boolean; serif?: boolean; color: string };
+  /** The lines in one cell, wrapped to its width (nothing is cut off). */
+  const cell = (key: string, g: (typeof guests)[number], n: number, w: number): { lines: Ln[]; chip?: string; tag?: { text: string; color: string } } => {
+    const s = idx.get(g.id);
+    const out: Ln[] = [];
+    const add = (str: string, ln: Omit<Ln, 'text'>) => {
+      font(mctx, ln.size, ln);
+      for (const t of wrap(mctx, str, w)) out.push({ ...ln, text: t });
+    };
+    switch (key) {
+      case 'n':
+        add(String(n + 1), { size: 8, color: MUTED });
+        break;
+      case 'name': {
+        add(g.name, { size: 10, bold: true, color: INK });
+        const alias = (g.aliases ?? []).join(', ');
+        if (alias) add(alias, { size: 8, color: MUTED });
+        const k = kidKind(g);
+        if (k) return { lines: out, tag: { text: k === 'hc' ? 'HIGH CHAIR' : 'CHILD', color: k === 'hc' ? KID_HC : KID } };
+        break;
+      }
+      case 'table':
+        if (!s) add(g.rsvp === 'no' ? '—' : 'Not seated yet', { size: 9, italic: true, color: MUTED });
+        else {
+          const tt = tableTitle(s.t);
+          add(tt.main, { size: 10, serif: true, color: INK });
+          const line2 = [tt.sub, hasTableName(s.t) ? s.t.label : ''].filter(Boolean).join(' · ');
+          if (line2) add(line2, { size: 8, italic: !!tt.sub, color: MUTED });
+        }
+        break;
+      case 'seat':
+        add(s ? String(s.seat) : '', { size: 9.5, color: INK });
+        break;
+      case 'meal':
+        add(g.meal || 'Not chosen', { size: 9.5, color: g.meal ? INK : '#8a5a1c', italic: !g.meal });
+        return { lines: out, chip: g.meal ? meals.of(g) : NO_MEAL };
+      case 'diet':
+        add([g.childSeat ? 'High chair' : '', g.dietary.trim()].filter(Boolean).join(' · '), { size: 9, color: INK });
+        break;
+      case 'side':
+        add(sideLabel(p, g), { size: 8.5, color: MUTED });
+        break;
+      case 'rsvp':
+        add(g.rsvp === 'yes' ? 'Coming' : rsvpLabel(g), { size: 8.5, bold: true, color: g.rsvp === 'yes' ? '#2f7a55' : g.rsvp === 'no' ? '#b54848' : '#a7741c' });
+        break;
+    }
+    return { lines: out };
+  };
   const pages: Page[] = [];
   let pg: Page | null = null;
   let y = 0;
@@ -291,20 +209,31 @@ export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { 
       ctx.fillStyle = MUTED;
       font(ctx, 9.5);
       const whoLabel = who === 'attending' ? 'attending' : who === 'invited' ? 'attending or pending' : 'invited';
-      text(ctx, `${p.name} · ${guests.length} ${whoLabel} · ${opts.sort === 'table' ? 'by table' : 'A–Z by last name'} · ${today()}`, M, y + 34, usable);
-      y += 48;
+      for (const l of wrap(ctx, `${p.name} · ${guests.length} ${whoLabel} · ${opts.sort === 'table' ? 'by table' : 'A–Z by last name'} · ${today()}`, usable)) {
+        text(ctx, l, M, y + 34);
+        y += 12;
+      }
+      y += 36;
     }
-    // header row
+    // header row (labels wrap in narrow columns)
+    font(ctx, 8, { bold: true });
+    const labels = cols.map((c) => wrap(ctx, c.label.toUpperCase(), c.w - 10));
+    const hh = Math.max(headH, ...labels.map((l) => l.length * 10 + 10));
     ctx.fillStyle = ACCENT;
-    ctx.fillRect(M, y, usable, headH);
+    ctx.fillRect(M, y, usable, hh);
     ctx.fillStyle = '#fff';
-    font(ctx, 8.5, { bold: true });
-    cols.forEach((c, i) => text(ctx, c.label.toUpperCase(), c.align === 'right' ? colX[i] + c.w - 6 : colX[i] + 6, y + 14.5, c.w - 10, c.align));
-    y += headH;
+    cols.forEach((c, i) => labels[i].forEach((l, k) => text(ctx, l, c.align === 'right' ? colX[i] + c.w - 6 : colX[i] + 6, y + (hh - labels[i].length * 10) / 2 + 8 + k * 10, undefined, c.align)));
+    y += hh;
     pages.push(pg);
   };
   startPage(true);
   guests.forEach((g, n) => {
+    const cells = cols.map((c) => {
+      const chipW = c.key === 'meal' ? 12 : 0;
+      return cell(c.key, g, n, c.w - 12 - chipW);
+    });
+    const cellH = (cl: (typeof cells)[number]) => cl.lines.reduce((s, l) => s + l.size * 1.25, 0) + (cl.tag ? 12 : 0);
+    const rowH = Math.max(22, ...cells.map(cellH)) + 8;
     if (y + rowH > ph - 44) startPage(false);
     const { ctx } = pg!;
     if (n % 2) {
@@ -317,67 +246,37 @@ export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { 
     ctx.moveTo(M, y + rowH);
     ctx.lineTo(M + usable, y + rowH);
     ctx.stroke();
-    const s = idx.get(g.id);
-    const title = s ? tableTitle(s.t) : null;
-    const base = y + 11.5,
-      second = y + 21.5;
-    cols.forEach((c, i) => {
-      const x = c.align === 'right' ? colX[i] + c.w - 6 : colX[i] + 6;
-      const w = c.w - 10;
-      ctx.fillStyle = INK;
-      switch (c.key) {
-        case 'n':
-          font(ctx, 8);
-          ctx.fillStyle = MUTED;
-          text(ctx, String(n + 1), x, base + 4, w, 'right');
-          break;
-        case 'name': {
-          const alias = (g.aliases ?? []).join(', ');
-          font(ctx, 10, { bold: true });
-          text(ctx, g.name, x, alias ? base : base + 4, w);
-          if (alias) {
-            font(ctx, 8);
-            ctx.fillStyle = MUTED;
-            text(ctx, alias, x, second, w);
-          }
-          break;
-        }
-        case 'table':
-          if (!title) {
-            font(ctx, 9, { italic: true });
-            ctx.fillStyle = MUTED;
-            text(ctx, g.rsvp === 'no' ? '—' : 'Not seated yet', x, base + 4, w);
-          } else {
-            font(ctx, 10, { serif: true });
-            text(ctx, title.main, x, title.sub || hasTableName(s!.t) ? base : base + 4, w);
-            font(ctx, 8, { italic: !!title.sub });
-            ctx.fillStyle = MUTED;
-            const line2 = [title.sub, hasTableName(s!.t) ? s!.t.label : ''].filter(Boolean).join(' · ');
-            if (line2) text(ctx, line2, x, second, w);
-          }
-          break;
-        case 'seat':
-          font(ctx, 9.5);
-          text(ctx, s ? String(s.seat) : '', x, base + 4, w, 'right');
-          break;
-        case 'meal':
-          font(ctx, 9.5);
-          text(ctx, g.meal || '—', x, base + 4, w);
-          break;
-        case 'diet':
-          font(ctx, 9);
-          text(ctx, [g.childSeat ? 'Child seat' : '', g.dietary.trim()].filter(Boolean).join(' · '), x, base + 4, w);
-          break;
-        case 'side':
-          font(ctx, 8.5);
-          ctx.fillStyle = MUTED;
-          text(ctx, sideLabel(p, g), x, base + 4, w);
-          break;
-        case 'rsvp':
-          font(ctx, 8.5, { bold: true });
-          ctx.fillStyle = g.rsvp === 'yes' ? '#2f7a55' : g.rsvp === 'no' ? '#b54848' : '#a7741c';
-          text(ctx, g.rsvp === 'yes' ? 'Coming' : rsvpLabel(g), x, base + 4, w);
-          break;
+    cells.forEach((cl, i) => {
+      const c = cols[i];
+      let x = c.align === 'right' ? colX[i] + c.w - 6 : colX[i] + 6;
+      // vertically centred in the row
+      let yy = y + (rowH - cellH(cl)) / 2;
+      if (cl.chip) {
+        ctx.beginPath();
+        ctx.arc(x + 4.5, yy + cl.lines[0].size * 0.9, 4.2, 0, Math.PI * 2);
+        ctx.fillStyle = cl.chip;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,.25)';
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+        x += 13;
+      }
+      for (const l of cl.lines) {
+        yy += l.size * 1.02;
+        font(ctx, l.size, l);
+        ctx.fillStyle = l.color;
+        text(ctx, l.text, x, yy, undefined, c.align);
+        yy += l.size * 0.23;
+      }
+      if (cl.tag) {
+        font(ctx, 6.8, { bold: true });
+        const tw = ctx.measureText(cl.tag.text).width + 8;
+        ctx.fillStyle = cl.tag.color;
+        ctx.beginPath();
+        ctx.roundRect(x, yy + 2, tw, 9.5, 4.75);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.fillText(cl.tag.text, x + 4, yy + 9);
       }
     });
     y += rowH;
@@ -399,7 +298,7 @@ async function jpeg(c: HTMLCanvasElement) {
   return new Uint8Array(await b.arrayBuffer());
 }
 
-async function toPdf(pages: Page[]): Promise<Blob> {
+export async function toPdf(pages: Page[]): Promise<Blob> {
   const enc = new TextEncoder();
   const chunks: Uint8Array[] = [];
   const offsets: number[] = [];
@@ -443,54 +342,4 @@ async function toPdf(pages: Page[]): Promise<Blob> {
   for (let i = 1; i < total; i++) push(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
   push(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
   return new Blob(chunks as BlobPart[], { type: 'application/pdf' });
-}
-
-/** One floor-plan page: header, the plan as large as the page allows (turned to suit its shape), side legend. */
-async function planPage(p: Project, pw: number, ph: number, o: { names?: boolean; title: string; sub: string; bounds?: { x0: number; y0: number; x1: number; y1: number } }) {
-  const svg = planSvg(p, { names: o.names !== false, title: false, scale: 40, bounds: o.bounds });
-  const img = await svgImage(svg);
-  const landscape = img.width >= img.height * 0.9;
-  const pg = landscape ? newPage(ph, pw) : newPage(pw, ph);
-  const { ctx } = pg;
-  font(ctx, 9.5);
-  const subW = ctx.measureText(o.sub).width;
-  ctx.fillStyle = MUTED;
-  text(ctx, o.sub, pg.w - M, M + 14, undefined, 'right');
-  ctx.fillStyle = INK;
-  font(ctx, 22, { serif: true });
-  text(ctx, o.title, M, M + 16, pg.w - 2 * M - subW - 16);
-  ctx.strokeStyle = LINE;
-  ctx.lineWidth = 0.75;
-  ctx.beginPath();
-  ctx.moveTo(M, M + 28);
-  ctx.lineTo(pg.w - M, M + 28);
-  ctx.stroke();
-  // legend above the footer: whose side each guest is on (chair colours)
-  const legend: [string, string][] = [
-    [p.settings.partner1 || 'Partner 1', '#8a7fd0'],
-    [p.settings.partner2 || 'Partner 2', '#d47a86'],
-    ['Both', '#5fae9c'],
-  ];
-  const ly = pg.h - 42;
-  let lx = M;
-  font(ctx, 8.5);
-  for (const [label, color] of legend) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(lx + 4, ly - 3, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = MUTED;
-    text(ctx, label, lx + 11, ly);
-    lx += 18 + ctx.measureText(label).width + 10;
-  }
-  const boxX = M,
-    boxY = M + 38,
-    boxW = pg.w - 2 * M,
-    boxH = ly - 16 - boxY;
-  const s = Math.min(boxW / img.width, boxH / img.height);
-  const dw = img.width * s,
-    dh = img.height * s;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, boxX + (boxW - dw) / 2, boxY + (boxH - dh) / 2, dw, dh);
-  return pg;
 }
