@@ -486,6 +486,8 @@ interface Entry {
   tags: { text: string; color: string }[];
   h: number;
   badge: boolean;
+  /** the child tag is drawn on the name's line */
+  inlineTag?: boolean;
 }
 
 const SEC_PAD = 10;
@@ -513,10 +515,15 @@ function entryFor(ctx: CanvasRenderingContext2D, seat: number, g: Guest | undefi
     const ms = small ? 7.2 : 8;
     const mealColor = g.meal.trim() ? '#3d4a45' : '#8a5a1c';
     font(ctx, ms);
-    const tailW = ctx.measureText(`  ·  ${meal}`).width;
+    const tailW = ctx.measureText(meal).width;
     font(ctx, ns, { bold: true });
     const last = lines[lines.length - 1];
-    if (oneLine && !alias && last && lines.length === 1 && ctx.measureText(last.text).width + tailW <= tw) last.tail = { text: `  ·  ${meal}`, size: ms, color: mealColor };
+    // one line: the name next to the chair, the meal out at the edge of the page
+    const k0 = kidKind(g);
+    font(ctx, 6.8, { bold: true });
+    const tagW = k0 ? ctx.measureText(k0 === 'hc' ? 'HIGH CHAIR' : 'CHILD').width + 12 : 0;
+    font(ctx, ns, { bold: true });
+    if (oneLine && !alias && last && lines.length === 1 && ctx.measureText(last.text).width + tagW + 14 + tailW <= tw) last.tail = { text: meal, size: ms, color: mealColor };
     else {
       font(ctx, ms);
       for (const l of wrap(ctx, meal, tw)) lines.push({ text: l, size: ms, color: mealColor });
@@ -524,8 +531,9 @@ function entryFor(ctx: CanvasRenderingContext2D, seat: number, g: Guest | undefi
     const k = kidKind(g);
     if (k) tags.push({ text: k === 'hc' ? 'HIGH CHAIR' : 'CHILD', color: k === 'hc' ? KID_HC : KID });
   }
-  const h = Math.max(badge ? BADGE * 2 + 2 : 0, lines.reduce((s, l) => s + l.size * 1.2, 0) + (tags.length ? 11 : 0)) + (small ? 2 : 4);
-  return { seat, g, lines, tags, h, badge };
+  const inlineTag = !!lines[0]?.tail && tags.length > 0; // the tag sits beside the name on one-line entries
+  const h = Math.max(badge ? BADGE * 2 + 2 : 0, lines.reduce((s, l) => s + l.size * 1.2, 0) + (tags.length && !inlineTag ? 11 : 0)) + (small ? 2 : 4);
+  return { seat, g, lines, tags, h, badge, inlineTag };
 }
 
 function drawEntry(ctx: CanvasRenderingContext2D, e: Entry, x: number, y: number, w: number, meals: Meals, mirror: boolean, center = false) {
@@ -542,26 +550,37 @@ function drawEntry(ctx: CanvasRenderingContext2D, e: Entry, x: number, y: number
     font(ctx, l.size, { bold: l.bold, italic: l.italic, serif: l.serif });
     ctx.fillStyle = l.color;
     if (!l.tail) ctx.fillText(l.text, tx, yy);
-    else {
-      // name, then "· meal" in smaller type on the same line
-      const nameW = ctx.measureText(l.text).width;
-      font(ctx, l.tail.size);
-      const tailW = ctx.measureText(l.tail.text).width;
-      const start = ctx.textAlign === 'right' ? tx - nameW - tailW : ctx.textAlign === 'center' ? tx - (nameW + tailW) / 2 : tx;
+    else if (center && !e.badge) {
+      ctx.fillText(`${l.text}  ·  ${l.tail.text}`, tx, yy);
+    } else {
+      // the name beside the chair; the meal lined up along the outside edge
       const align: CanvasTextAlign = ctx.textAlign;
-      ctx.textAlign = 'left';
-      font(ctx, l.size, { bold: l.bold, italic: l.italic, serif: l.serif });
-      ctx.fillStyle = l.color;
-      ctx.fillText(l.text, start, yy);
+      ctx.fillText(l.text, tx, yy);
+      if (e.inlineTag) {
+        const nameW = ctx.measureText(l.text).width;
+        const tg = e.tags[0];
+        font(ctx, 6.8, { bold: true });
+        const tw = ctx.measureText(tg.text).width + 8;
+        const x0 = mirror ? tx - nameW - 5 - tw : tx + nameW + 5;
+        ctx.fillStyle = tg.color;
+        ctx.beginPath();
+        ctx.roundRect(x0, yy - 7.5, tw, 9.5, 4.75);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'left';
+        ctx.fillText(tg.text, x0 + 4, yy - 0.5);
+        ctx.textAlign = align;
+      }
       font(ctx, l.tail.size);
       ctx.fillStyle = l.tail.color;
-      ctx.fillText(l.tail.text, start + nameW, yy);
+      ctx.textAlign = mirror ? 'left' : 'right';
+      ctx.fillText(l.tail.text, mirror ? x : x + w, yy);
       ctx.textAlign = align;
     }
     yy += l.size * 0.17;
   }
   ctx.textAlign = 'left';
-  if (e.tags.length) {
+  if (e.tags.length && !e.inlineTag) {
     yy += 2;
     let cx = mirror ? tx : tx;
     for (const tg of e.tags) {
@@ -631,7 +650,12 @@ function drawHint(ctx: CanvasRenderingContext2D, lines: string[], x: number, y: 
 }
 const hintH = (lines: string[]) => (lines.length ? lines.length * (HINT + 2) + 2 : 0);
 
-function tableSection(p: Project, t: Table, meals: Meals, byId: Map<string, Guest>, W: number, mctx: CanvasRenderingContext2D, big = false, hide: Partial<Record<Side, boolean>> = {}, dense = false): Section {
+const TURN: Record<Side, Side> = { top: 'right', right: 'bottom', bottom: 'left', left: 'top' };
+
+function tableSection(p: Project, t0: Table, meals: Meals, byId: Map<string, Guest>, W: number, mctx: CanvasRenderingContext2D, big = false, hide: Partial<Record<Side, boolean>> = {}, dense = false, turn = false): Section {
+  // turn: a table running across the room is drawn a quarter turn clockwise so its long sides fall on the
+  // page's left and right; its sides are then labelled by where they are on the venue map
+  const t: Table = turn ? { ...t0, rotation: t0.rotation + 90 } : t0;
   const seats = p.seating[t.id] ?? [];
   const locals = seatLocal(t);
   // which side of the table (as seen on the plan) each chair is on
@@ -643,14 +667,18 @@ function tableSection(p: Project, t: Table, meals: Meals, byId: Map<string, Gues
   };
   const chairs = locals.map((lp, i) => ({ i, lp, w: toWorld(t, lp), side: sideOf(lp), g: seats[i] ? byId.get(seats[i]!) : undefined }));
   const vertical = !!facing && (facing.top === 'left' || facing.top === 'right');
-  const nb0 = neighbours(p, t);
+  const nbReal = neighbours(p, t0);
+  const nb0: typeof nbReal = turn ? Object.fromEntries(Object.entries(nbReal).map(([d, v]) => [TURN[d as Side], v])) : nbReal;
   // neighbours already shown on the page (the tables stacked against this one) get no arrow
   const nb = Object.fromEntries(Object.entries(nb0).filter(([d]) => !hide[d as Side])) as typeof nb0;
   const { main, sub } = tableTitle(t);
   const filled = chairs.filter((c) => c.g).length;
   const kids = chairs.filter((c) => c.g && kidKind(c.g)).length;
   const hcs = chairs.filter((c) => c.g && kidKind(c.g) === 'hc').length;
-  const meta = [hasTableName(t) ? t.label.toUpperCase() : '', `${filled}/${t.seats} SEATED`, kids ? `${kids} CHILD${kids > 1 ? 'REN' : ''}${hcs ? ` · ${hcs} HIGH CHAIR${hcs > 1 ? 'S' : ''}` : ''}` : ''].filter(Boolean).join('  ·  ');
+  const meta = [hasTableName(t) ? t.label.toUpperCase() : '', `${filled}/${t.seats} SEATED`, kids ? `${kids} CHILD${kids > 1 ? 'REN' : ''}${hcs ? ` · ${hcs} HIGH CHAIR${hcs > 1 ? 'S' : ''}` : ''}` : '', turn ? 'DRAWN TURNED ¼ TO FIT · RUNS LEFT–RIGHT ON THE MAP' : ''].filter(Boolean).join('  ·  ');
+  const sideName: Record<Side, string> = turn
+    ? { left: 'BOTTOM SIDE (MAP)', right: 'TOP SIDE (MAP)', top: 'LEFT END (MAP)', bottom: 'RIGHT END (MAP)' }
+    : { left: 'LEFT SIDE', right: 'RIGHT SIDE', top: 'TOP END', bottom: 'BOTTOM END' };
   const compact = W < 300;
   const tight = compact || dense; // short header: English beside Chinese
   const PAD = compact ? 6 : SEC_PAD;
@@ -660,6 +688,13 @@ function tableSection(p: Project, t: Table, meals: Meals, byId: Map<string, Gues
 
   // header: Chinese name, English name, table number and counts (wrapped to fit)
   const IW = W - 2 * PAD;
+  // dense cards: Chinese name, English name and counts all on one line when they fit
+  font(mctx, TS, { serif: true });
+  const mainW1 = mctx.measureText(main).width;
+  font(mctx, SS, { serif: true, italic: true });
+  const subW1 = sub ? mctx.measureText(sub).width + 8 : 0;
+  font(mctx, MS, { bold: true });
+  const oneLineHead = dense && mainW1 + subW1 + 16 + mctx.measureText(meta).width <= IW;
   font(mctx, TS, { serif: true });
   const titleLines = wrap(mctx, main, IW);
   const mainW = mctx.measureText(titleLines[titleLines.length - 1]).width;
@@ -668,7 +703,7 @@ function tableSection(p: Project, t: Table, meals: Meals, byId: Map<string, Gues
   const inline = tight && titleLines.length === 1 && !!sub && mainW + 8 + mctx.measureText(sub).width <= IW;
   const subLines = sub && !inline ? wrap(mctx, sub, IW) : [];
   font(mctx, MS, { bold: true });
-  const metaLines = wrap(mctx, meta, IW);
+  const metaLines = oneLineHead ? [] : wrap(mctx, meta, IW);
   const headH = (tight ? 7 : PAD) + titleLines.length * (TS + 2) + subLines.length * (SS + 3) + metaLines.length * (MS + 3) + (tight ? 6 : 8);
 
   const order = (side: string) =>
@@ -688,14 +723,14 @@ function tableSection(p: Project, t: Table, meals: Meals, byId: Map<string, Gues
       nR = chairs.filter((c) => c.side === 'right').length;
     // the drawing has a fixed width; it is stretched up and down only as far as the names beside it need
     // chairs at a fixed, readable size just outside a narrow drawing of the table
-    const cr = compact ? 7.5 : big ? 11 : 9;
+    const cr = compact ? 7.5 : big ? 11 : dense ? 8 : 9;
     const tableW = compact ? 16 : big ? 34 : 22;
     const diagW = tableW + 2 * (2 * cr + 9); // room for a double high-chair ring before the names
     const sx = tableW / shortFt;
     const colW = (W - 2 * PAD - diagW - (compact ? 8 : 12)) / 2;
     const L = order('left').map((c) => ({ c, e: entryFor(mctx, c.i + 1, c.g, colW, false, compact, dense) }));
     const R = order('right').map((c) => ({ c, e: entryFor(mctx, c.i + 1, c.g, colW, false, compact, dense) }));
-    const sc = Math.max(sx, (2 * cr + 4) / (longFt / Math.max(1, nL, nR)), (Math.max(16, ...L.map((x) => x.e.h), ...R.map((x) => x.e.h)) + (compact ? 3 : 5)) / (longFt / Math.max(1, nL, nR)));
+    const sc = Math.max(sx, (2 * cr + 3) / (longFt / Math.max(1, nL, nR)), (Math.max(14, ...L.map((x) => x.e.h), ...R.map((x) => x.e.h)) + (compact || dense ? 3 : 5)) / (longFt / Math.max(1, nL, nR)));
     const endW = Math.min(W - 2 * PAD, 170);
     const T = order('top').map((c) => ({ c, e: entryFor(mctx, c.i + 1, c.g, endW, false, compact, dense) }));
     const B = order('bottom').map((c) => ({ c, e: entryFor(mctx, c.i + 1, c.g, endW, false, compact, dense) }));
@@ -707,7 +742,7 @@ function tableSection(p: Project, t: Table, meals: Meals, byId: Map<string, Gues
     const topInRow = compact && hT.length === 1;
     // dense: "LEFT SIDE  ◀ Table 14 …" on one line when it fits
     font(mctx, 7.5, { bold: true });
-    const headW = mctx.measureText('RIGHT SIDE').width + 8;
+    const headW = Math.max(mctx.measureText(sideName.left).width, mctx.measureText(sideName.right).width) + 8;
     font(mctx, HINT, { italic: true });
     const hintsInline = dense && hL.length <= 1 && hR.length <= 1 && (!hL[0] || mctx.measureText(hL[0]).width <= colW - headW) && (!hR[0] || mctx.measureText(hR[0]).width <= colW - headW);
     const headRow = hintsInline ? 12 : 10 + Math.max(hintH(hL), hintH(hR));
@@ -720,9 +755,9 @@ function tableSection(p: Project, t: Table, meals: Meals, byId: Map<string, Gues
       const cx = x + W / 2;
       ctx.fillStyle = MUTED;
       font(ctx, 7.5, { bold: true });
-      if (L.length) ctx.fillText('LEFT SIDE', x + PAD, y + 8);
+      if (L.length) ctx.fillText(sideName.left, x + PAD, y + 8);
       ctx.textAlign = 'right';
-      if (R.length) ctx.fillText('RIGHT SIDE', x + W - PAD, y + 8);
+      if (R.length) ctx.fillText(sideName.right, x + W - PAD, y + 8);
       ctx.textAlign = 'left';
       // which table is beside this one, on each side
       if (hintsInline) {
@@ -870,7 +905,7 @@ function tableSection(p: Project, t: Table, meals: Meals, byId: Map<string, Gues
     };
   }
 
-  const h = headH + bodyH + (compact ? 6 : PAD);
+  const h = headH + bodyH + (compact || dense ? 5 : PAD);
   return {
     t,
     h,
@@ -891,6 +926,13 @@ function tableSection(p: Project, t: Table, meals: Meals, byId: Map<string, Gues
         ctx.fillStyle = '#3d4a45';
         font(ctx, SS, { serif: true, italic: true });
         ctx.fillText(sub, x + PAD + mainW + 8, yy);
+      }
+      if (oneLineHead) {
+        ctx.fillStyle = MUTED;
+        font(ctx, MS, { bold: true });
+        ctx.textAlign = 'right';
+        ctx.fillText(meta, x + w - PAD, yy);
+        ctx.textAlign = 'left';
       }
       ctx.fillStyle = '#3d4a45';
       font(ctx, SS, { serif: true, italic: true });
@@ -986,7 +1028,7 @@ function locator(ctx: CanvasRenderingContext2D, p: Project, mine: Table[], right
   return capH + h + 6;
 }
 
-type PagePlan = { kind: 'single' | 'row' | 'stack'; tables: Table[] };
+type PagePlan = { kind: 'row' | 'stack'; tables: Table[]; turn: boolean };
 const isHead = (t: Table) => t.shape === 'head' || /^head/i.test(t.label);
 const runsUpDown = (t: Table) => {
   const facing = hasSides(t) || t.shape === 'head' ? screenSides(t) : null;
@@ -994,12 +1036,11 @@ const runsUpDown = (t: Table) => {
 };
 
 /**
- * Pages (all portrait), laid out the way the tables sit in the room:
- *  - tables pushed together end to end (a long row down the room) are stacked down the page, up to
- *    three per page, top to bottom as on the plan: every left-side guest down the page's left, every
- *    right-side guest down its right;
- *  - separate tables that stand side by side go side by side, up to three per page;
- *  - each head table, and each table running across the room, gets a page of its own.
+ * Pages (portrait), laid out like the room:
+ *  - tables pushed together end to end are stacked down the page in their order in the room (a whole
+ *    row on one page when it fits), so every left-side guest runs down the page's left and every
+ *    right-side guest down its right. Rows running across the room are turned a quarter turn first.
+ *  - separate tables standing side by side go side by side, up to three per page.
  */
 function planPages(p: Project): PagePlan[] {
   const plans: PagePlan[] = [];
@@ -1008,22 +1049,18 @@ function planPages(p: Project): PagePlan[] {
   const done = new Set<string>();
   let row: Table[] = [];
   const flush = () => {
-    for (let i = 0; i < row.length; i += 3) plans.push({ kind: 'row', tables: row.slice(i, i + 3) });
+    for (let i = 0; i < row.length; i += 3) plans.push({ kind: 'row', tables: row.slice(i, i + 3), turn: false });
     row = [];
   };
   for (const t of sortTables(p.tables)) {
     if (done.has(t.id)) continue;
-    if (isHead(t) || !runsUpDown(t)) {
+    const up = runsUpDown(t) || t.shape === 'round' || t.shape === 'oval';
+    const g = (groupOf.get(t.id) ?? [t]).filter((x) => runsUpDown(x) === runsUpDown(t));
+    if (g.length > 1 || !up) {
       flush();
-      plans.push({ kind: 'single', tables: [t] });
-      done.add(t.id);
-      continue;
-    }
-    const g = (groupOf.get(t.id) ?? [t]).filter((x) => !isHead(x) && runsUpDown(x));
-    if (g.length > 1) {
-      flush();
-      const col = [...g].sort((a, b) => a.y - b.y);
-      for (let i = 0; i < col.length; i += 3) plans.push({ kind: 'stack', tables: col.slice(i, i + 3) });
+      // top to bottom as on the plan; turned rows read left to right on the plan, top to bottom here
+      const col = [...g].sort((a, b) => (up ? a.y - b.y : a.x - b.x));
+      plans.push({ kind: 'stack', tables: col, turn: !up && t.shape !== 'round' && t.shape !== 'oval' });
       col.forEach((x) => done.add(x.id));
     } else {
       row.push(t);
@@ -1034,57 +1071,75 @@ function planPages(p: Project): PagePlan[] {
   return plans;
 }
 
+/** Page title on the left, the "where these tables are" key in the top-right corner; returns where content starts. */
+function tablePageHeader(pg: Page, p: Project, tables: Table[], title: string, sub: string) {
+  const { ctx } = pg;
+  const keyTop = 22;
+  const keyH = locator(ctx, p, tables, pg.w - M, keyTop, 125, 92);
+  ctx.fillStyle = INK;
+  font(ctx, 20, { serif: true });
+  ctx.fillText(title, M, M + 15);
+  ctx.fillStyle = MUTED;
+  font(ctx, 8.5);
+  const lines = wrap(ctx, sub, pg.w - 2 * M - 140);
+  lines.forEach((l, k) => ctx.fillText(l, M, M + 30 + k * 11));
+  const textBottom = M + 30 + (lines.length - 1) * 11 + 6;
+  return Math.max(textBottom, keyTop + keyH) + 8;
+}
+
 function tablePages(p: Project, pw: number, ph: number, meals: Meals, byId: Map<string, Guest>) {
   const mctx = newPage(10, 10).ctx;
   const pages: Page[] = [];
   const GAP = 10;
+  const W = pw - 2 * M;
+  const legendH = legend(mctx, p, meals, M, 0, W);
+  const bottom = ph - 36 - legendH - 2;
+  const sub = 'Left and right as seen on the venue map · chairs show each guest’s initials, coloured by meal';
+  const start = (tables: Table[], title: string) => {
+    const pg = newPage(pw, ph);
+    legend(pg.ctx, p, meals, M, ph - 36 - legendH + 14, W);
+    const top = tablePageHeader(pg, p, tables, title, sub);
+    pages.push(pg);
+    return { pg, top };
+  };
+  const title = (ts: Table[]) => (ts.length === 1 ? ts[0].label : `${ts[0].label} – ${ts[ts.length - 1].label.replace(/^(Head )?Table /, '')}`);
+
   for (const plan of planPages(p)) {
-    const PW = pw,
-      PH = ph;
-    const W = PW - 2 * M;
-    const start = () => {
-      const pg = newPage(PW, PH);
-      const legendH = legend(mctx, p, meals, M, 0, W);
-      legend(pg.ctx, p, meals, M, PH - 36 - legendH + 14, W);
-      const head = header(pg, plan.kind === 'single' ? 'Table' : 'Tables', 'Sides and arrows as seen on the venue map · chairs show each guest’s initials');
-      // where this page's tables are in the room: a small key in the top-right corner
-      const keyH = locator(pg.ctx, p, plan.tables, PW - M, head + 2, 130, 100);
-      pages.push(pg);
-      return { pg, top: head, keyBottom: head + keyH + 12, bottom: PH - 36 - legendH - 2 };
-    };
-    if (plan.kind === 'single') {
-      const { pg, top, keyBottom, bottom } = start();
-      const s = tableSection(p, plan.tables[0], meals, byId, W, mctx, true);
-      // centred on the page, below the venue key if they'd meet
-      s.draw(pg, M, Math.max(keyBottom, top + (bottom - top - s.h) / 2), W);
-      continue;
-    }
     if (plan.kind === 'stack') {
-      // one above the other, as they're pushed together in the room; full width, centred on the page
+      // one above the other, as they're pushed together in the room; the whole row on one page when it fits,
+      // otherwise split as evenly as possible (a table is never split)
       const n = plan.tables.length;
-      const secs = plan.tables.map((t, k) => tableSection(p, t, meals, byId, W, mctx, false, { top: k > 0, bottom: k < n - 1 }, true));
-      let cur = start();
-      const total = secs.reduce((a, s) => a + s.h, 0) + (n - 1) * 4;
-      let y = Math.max(cur.keyBottom, cur.top + (cur.bottom - cur.top - total) / 2);
-      for (const s of secs) {
-        if (y + s.h > cur.bottom && y > cur.keyBottom) {
-          cur = start();
-          y = cur.keyBottom;
+      const secs = plan.tables.map((t, k) => tableSection(p, t, meals, byId, W, mctx, false, plan.turn ? { top: k > 0, bottom: k < n - 1 } : { top: k > 0, bottom: k < n - 1 }, true, plan.turn));
+      const avail = bottom - tablePageHeader(newPage(pw, ph), p, plan.tables, 'x', sub); // below the title and the corner key
+      const total = secs.reduce((a, s2) => a + s2.h + 4, -4);
+      const parts = Math.max(1, Math.ceil(total / avail));
+      const per = Math.ceil(n / parts);
+      for (let i = 0; i < n; i += per) {
+        const chunk = secs.slice(i, i + per);
+        const ts = plan.tables.slice(i, i + per);
+        let cur = start(ts, title(ts));
+        const h = chunk.reduce((a, s2) => a + s2.h + 4, -4);
+        let y = cur.top + Math.max(0, (bottom - cur.top - h) / 2);
+        for (const s2 of chunk) {
+          if (y + s2.h > bottom && y > cur.top) {
+            cur = start(ts, title(ts));
+            y = cur.top;
+          }
+          s2.draw(cur.pg, M, y, W);
+          y += s2.h + 4;
         }
-        s.draw(cur.pg, M, y, W);
-        y += s.h + 4;
       }
       continue;
     }
-    // up to 3 side by side in a single row: same width and height, centred on the page
+    // separate tables side by side, same width and height, centred on the page
     const cw = (W - 2 * GAP) / 3;
     const secs = plan.tables.map((t) => tableSection(p, t, meals, byId, cw, mctx));
-    const { pg, top, keyBottom, bottom } = start();
-    const rh = Math.max(...secs.map((s) => s.h));
+    const { pg, top } = start(plan.tables, title(plan.tables));
+    const rh = Math.max(...secs.map((s2) => s2.h));
     const rowW = secs.length * cw + (secs.length - 1) * GAP;
     const x0 = M + (W - rowW) / 2;
-    const y0 = Math.max(keyBottom, top + (bottom - top - rh) / 2);
-    secs.forEach((s, k) => s.draw(pg, x0 + k * (cw + GAP), y0, cw, rh));
+    const y0 = top + Math.max(0, (bottom - top - rh) / 2);
+    secs.forEach((s2, k) => s2.draw(pg, x0 + k * (cw + GAP), y0, cw, rh));
   }
   return pages;
 }
