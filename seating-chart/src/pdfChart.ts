@@ -20,7 +20,7 @@ import { font, footer, INK, LINE, M, MUTED, newPage, PAPER, SOFT, today, toPdf, 
 
 type Meals = ReturnType<typeof mealColors>;
 /** Stats from the last export, for checking that nothing overlapped (read by tests). */
-export const lastChartStats = { minNameFont: Infinity, overlaps: 0, pages: 0, small: [] as string[], sharedName: 0, scales: [] as string[] };
+export const lastChartStats = { minNameFont: Infinity, overlaps: 0, pages: 0, small: [] as string[], sharedName: 0, scales: [] as string[], marks: [] as string[] };
 (globalThis as { __chartStats?: typeof lastChartStats }).__chartStats = lastChartStats;
 
 const WALL = '#2f3b37';
@@ -35,6 +35,7 @@ export async function seatingChartPdf(p: Project, paper: Paper = 'letter', opts:
   lastChartStats.overlaps = 0;
   lastChartStats.small = [];
   lastChartStats.scales = [];
+  lastChartStats.marks = [];
 
   const seated = Object.values(p.seating).flat().filter(Boolean).length;
   // 1. the whole venue (initials only); 2. the seating area enlarged, with first names
@@ -1210,7 +1211,7 @@ type Mark = { label: string; dir: Side };
 
 /**
  * Room features worth pointing to (fireplace, courtyard): an arrow on every page whose tables are close to
- * the feature (within 12 ft of its edge), pointing the way it lies from those tables (turned with the
+ * the feature (within 18 ft of its edge), pointing the way it lies from those tables (turned with the
  * drawing on turned pages).
  */
 function landmarksFor(p: Project, plans: PagePlan[]) {
@@ -1225,7 +1226,7 @@ function landmarksFor(p: Project, plans: PagePlan[]) {
         const n = nearest(q);
         return Math.hypot(n.x - q.x, n.y - q.y);
       }));
-      if (gap > 12) return;
+      if (gap > 18) return;
       const c = { x: pl.tables.reduce((a, t) => a + t.x, 0) / pl.tables.length, y: pl.tables.reduce((a, t) => a + t.y, 0) / pl.tables.length };
       const n = nearest(c);
       const dx = n.x - c.x,
@@ -1233,6 +1234,7 @@ function landmarksFor(p: Project, plans: PagePlan[]) {
       let dir: Side = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'bottom' : 'top';
       if (pl.turn) dir = TURN[dir];
       out.set(i, [...(out.get(i) ?? []), { label: e.label, dir }]);
+      lastChartStats.marks.push(`${pl.tables.map((t) => t.label).join(',')}: ${e.label} ${dir}`);
     });
   }
   return out;
