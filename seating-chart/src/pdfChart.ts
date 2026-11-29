@@ -1095,7 +1095,7 @@ function tablePageHeader(pg: Page, p: Project, tables: Table[], title: string, s
   const { ctx } = pg;
   const top = 22,
     pad = 8,
-    gap = 12;
+    gap = 28;
   // measure the colour key
   const scratch = newPage(10, 10).ctx;
   const legH = legend(scratch, p, meals, 0, 0, 0, true);
@@ -1115,6 +1115,13 @@ function tablePageHeader(pg: Page, p: Project, tables: Table[], title: string, s
   ctx.fill();
   ctx.stroke();
   locator(ctx, p, tables, bx + pad + mapW, by + pad, mapW, mapH);
+  // a divider between the two halves
+  ctx.strokeStyle = LINE;
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(bx + pad + mapW + gap / 2, by + pad);
+  ctx.lineTo(bx + pad + mapW + gap / 2, by + boxH - pad);
+  ctx.stroke();
   ctx.fillStyle = MUTED;
   font(ctx, 7, { bold: true });
   ctx.fillText('COLOUR KEY', bx + pad + mapW + gap, by + pad + 7);
@@ -1134,6 +1141,74 @@ function tablePageHeader(pg: Page, p: Project, tables: Table[], title: string, s
   return Math.max(textBottom, by + boxH) + 10;
 }
 
+type Mark = { label: string; dir: Side };
+
+/**
+ * Room features worth pointing to (fireplace, courtyard): an arrow on every page whose tables are close to
+ * the feature (within 12 ft of its edge), pointing the way it lies from those tables (turned with the
+ * drawing on turned pages).
+ */
+function landmarksFor(p: Project, plans: PagePlan[]) {
+  const out = new Map<number, Mark[]>();
+  for (const e of p.elements) {
+    if (e.kind !== 'zone' || !/fireplace|courtyard/i.test(e.label)) continue;
+    const r = { x0: e.x - e.w / 2, x1: e.x + e.w / 2, y0: e.y - e.h / 2, y1: e.y + e.h / 2 };
+    const nearest = (q: Pt) => ({ x: Math.max(r.x0, Math.min(r.x1, q.x)), y: Math.max(r.y0, Math.min(r.y1, q.y)) });
+    plans.forEach((pl, i) => {
+      const pts = pl.tables.flatMap((t) => tableFootprint(t));
+      const gap = Math.min(...pts.map((q) => {
+        const n = nearest(q);
+        return Math.hypot(n.x - q.x, n.y - q.y);
+      }));
+      if (gap > 12) return;
+      const c = { x: pl.tables.reduce((a, t) => a + t.x, 0) / pl.tables.length, y: pl.tables.reduce((a, t) => a + t.y, 0) / pl.tables.length };
+      const n = nearest(c);
+      const dx = n.x - c.x,
+        dy = n.y - c.y;
+      let dir: Side = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'bottom' : 'top';
+      if (pl.turn) dir = TURN[dir];
+      out.set(i, [...(out.get(i) ?? []), { label: e.label, dir }]);
+    });
+  }
+  return out;
+}
+
+/** "Outer courtyard ▶" beside the tables on the page: in the side margin, or above / below them. */
+function drawMarks(pg: Page, marks: Mark[], x: number, y: number, w: number, h: number) {
+  const { ctx } = pg;
+  const ACC = '#3d6b5c';
+  for (const m of marks) {
+    const label = m.label.toUpperCase();
+    font(ctx, 8, { bold: true });
+    const tw = ctx.measureText(label).width;
+    ctx.fillStyle = ACC;
+    if (m.dir === 'left' || m.dir === 'right') {
+      const cx = m.dir === 'right' ? x + w + M / 2 : x - M / 2,
+        cy = y + h / 2;
+      // the label reads along the margin, the arrow points out of the page
+      ctx.save();
+      ctx.translate(cx + (m.dir === 'right' ? -4 : 4), cy - 14);
+      ctx.rotate(m.dir === 'right' ? Math.PI / 2 : -Math.PI / 2);
+      ctx.textAlign = 'center';
+      ctx.fillText(label, m.dir === 'right' ? -tw / 2 - 6 : tw / 2 + 6, 3);
+      ctx.restore();
+      const s = m.dir === 'right' ? 1 : -1;
+      ctx.beginPath();
+      ctx.moveTo(cx - s * 6, cy - 10);
+      ctx.lineTo(cx + s * 8, cy);
+      ctx.lineTo(cx - s * 6, cy + 10);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      const cx = x + w / 2,
+        cy = m.dir === 'top' ? y - 10 : y + h + 14;
+      ctx.textAlign = 'center';
+      ctx.fillText(`${m.dir === 'top' ? '▲' : '▼'} ${label}`, cx, cy);
+      ctx.textAlign = 'left';
+    }
+  }
+}
+
 function tablePages(p: Project, pw: number, ph: number, meals: Meals, byId: Map<string, Guest>) {
   const mctx = newPage(10, 10).ctx;
   const pages: Page[] = [];
@@ -1149,7 +1224,10 @@ function tablePages(p: Project, pw: number, ph: number, meals: Meals, byId: Map<
   };
   const title = (ts: Table[]) => (ts.length === 1 ? ts[0].label : `${ts[0].label} – ${ts[ts.length - 1].label.replace(/^(Head )?Table /, '')}`);
 
-  for (const plan of planPages(p)) {
+  const plans = planPages(p);
+  const marks = landmarksFor(p, plans);
+  for (const [pi, plan] of plans.entries()) {
+    const pageMarks = marks.get(pi) ?? [];
     if (plan.kind === 'stack') {
       // one above the other, as they're pushed together in the room; the whole row on one page when it fits,
       // otherwise split as evenly as possible (a table is never split)
@@ -1165,6 +1243,7 @@ function tablePages(p: Project, pw: number, ph: number, meals: Meals, byId: Map<
         let cur = start(ts, title(ts));
         const h = chunk.reduce((a, s2) => a + s2.h + 4, -4);
         let y = cur.top + Math.max(0, (bottom - cur.top - h) / 2);
+        drawMarks(cur.pg, pageMarks, M, y, W, h);
         for (const s2 of chunk) {
           if (y + s2.h > bottom && y > cur.top) {
             cur = start(ts, title(ts));
@@ -1185,6 +1264,7 @@ function tablePages(p: Project, pw: number, ph: number, meals: Meals, byId: Map<
     const x0 = M + (W - rowW) / 2;
     const y0 = top + Math.max(0, (bottom - top - rh) / 2);
     secs.forEach((s2, k) => s2.draw(pg, x0 + k * (cw + GAP), y0, cw, rh));
+    drawMarks(pg, pageMarks, M, y0, W, rh);
   }
   return pages;
 }
