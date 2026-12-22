@@ -9,7 +9,7 @@ import { selectGuests, type GuestSort, type GuestWho } from './pdf';
 export function guestListTable(p: Project, who: GuestWho, sort?: GuestSort) {
   const idx = seatIndex(p);
   const guests = selectGuests(p, who, sort);
-  const header = ['Guest', 'Also known as', 'Table (中文)', 'Table (English)', 'Table number', 'Meal', 'Dietary & needs', 'Child', 'Side', 'RSVP'];
+  const header = ['Guest', 'Also known as', 'Table (中文)', 'Table (English)', 'Table number', 'Meal', 'Allergies', 'Dietary & needs', 'Child', 'Side', 'RSVP'];
   const rows = guests.map((g) => {
     const s = idx.get(g.id);
     return [
@@ -19,6 +19,7 @@ export function guestListTable(p: Project, who: GuestWho, sort?: GuestSort) {
       s?.t.nameEn ?? '',
       s ? s.t.label : g.rsvp === 'no' ? '' : 'Not seated yet',
       g.meal || 'Not chosen',
+      g.allergies?.trim() ?? '',
       [g.childSeat ? 'High chair' : '', g.dietary.trim()].filter(Boolean).join('; '),
       g.child ? (g.childSeat ? 'Yes, high chair' : 'Yes') : '',
       sideLabel(p, g),

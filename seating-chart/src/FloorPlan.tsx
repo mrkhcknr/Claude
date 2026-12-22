@@ -854,7 +854,7 @@ export function FloorPlan({ analysis }: { analysis: Analysis }) {
                           {firstName(guest.name)}
                         </text>
                       )}
-                      <title>{guest ? `${guest.name}${guest.childSeat ? ' · high chair' : ''} · ${Math.round(happy.byGuest.get(guest.id)?.points ?? 0)} pts${guest.meal ? ' · ' + guest.meal : ''}${guest.dietary ? ' · ' + guest.dietary : ''}` : `Empty seat ${i + 1}`}</title>
+                      <title>{guest ? `${guest.name}${guest.allergies?.trim() ? ` · ALLERGY: ${guest.allergies}` : ''}${guest.childSeat ? ' · high chair' : ''} · ${Math.round(happy.byGuest.get(guest.id)?.points ?? 0)} pts${guest.meal ? ' · ' + guest.meal : ''}${guest.dietary ? ' · ' + guest.dietary : ''}` : `Empty seat ${i + 1}`}</title>
                     </g>
                   );
                 })}

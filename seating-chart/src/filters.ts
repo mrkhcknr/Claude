@@ -42,7 +42,7 @@ export function guestMatcher(p: Project, f: Filters, tableOf: Map<Id, Id>, disc?
   }
   return (g) => {
     if (q) {
-      const hay = normName(`${g.name} ${(g.aliases ?? []).join(' ')} ${g.group} ${g.meal} ${g.dietary} ${g.notes}`);
+      const hay = normName(`${g.name} ${(g.aliases ?? []).join(' ')} ${g.group} ${g.meal} ${g.dietary} ${g.allergies ?? ''} ${g.notes}`);
       if (!q.split(' ').every((w) => hay.includes(w))) return false;
     }
     if (f.rsvp === 'attending' ? g.rsvp === 'no' : f.rsvp && g.rsvp !== f.rsvp) return false;
@@ -57,7 +57,7 @@ export function guestMatcher(p: Project, f: Filters, tableOf: Map<Id, Id>, disc?
       if (!tagSet.every((x) => gt.includes(x))) return false;
     }
     for (const fl of f.flags) {
-      if (fl === 'dietary' && !g.dietary.trim()) return false;
+      if (fl === 'dietary' && !g.dietary.trim() && !g.allergies?.trim()) return false;
       if (fl === 'child' && !g.child) return false;
       if (fl === 'pinned' && !g.pinned) return false;
       if (fl === 'plusOne' && !/plus-one|^guest of /i.test(`${g.notes} ${g.name}`)) return false;

@@ -38,6 +38,7 @@ type Col =
   | "rsvp"
   | "meal"
   | "dietary"
+  | "allergies"
   | "side"
   | "tags"
   | "table"
@@ -53,6 +54,7 @@ const COLS: { c: Col; label: string }[] = [
   { c: "rsvp", label: "RSVP" },
   { c: "meal", label: "Meal" },
   { c: "dietary", label: "Dietary" },
+  { c: "allergies", label: "Allergies" },
   { c: "side", label: "Side" },
   { c: "tags", label: "Groups & tags" },
   { c: "table", label: "Table · seat" },
@@ -206,6 +208,7 @@ export function GuestsView({ analysis }: { analysis: Analysis }) {
       "RSVP",
       "Meal",
       "Dietary",
+      "Allergies",
       "Side",
       "Groups",
       "Table",
@@ -227,6 +230,7 @@ export function GuestsView({ analysis }: { analysis: Analysis }) {
         rsvpWord(g.rsvp),
         g.meal,
         g.dietary,
+        g.allergies ?? "",
         sideWord(g.side, s),
         groupTags(g).join("; "),
         l ? tableName(tableById.get(l.tableId)!) : "",
@@ -395,6 +399,7 @@ export function GuestsView({ analysis }: { analysis: Analysis }) {
                 {show("rsvp") && th("RSVP", "rsvp")}
                 {show("meal") && th("Meal", "meal")}
                 {show("dietary") && th("Dietary")}
+                {show("allergies") && th("Allergies")}
                 {show("side") && th("Side", "side")}
                 {show("tags") && th("Groups & tags")}
                 {show("table") && th("Table · seat", "table")}
@@ -513,6 +518,18 @@ export function GuestsView({ analysis }: { analysis: Analysis }) {
                           value={g.dietary}
                           placeholder="—"
                           onCommit={(v) => updateGuests([g.id], { dietary: v })}
+                        />
+                      </td>
+                    )}
+                    {show("allergies") && (
+                      <td style={{ minWidth: 150 }}>
+                        <TextField
+                          className="cell-input allergy-text"
+                          value={g.allergies ?? ""}
+                          placeholder="—"
+                          onCommit={(v) =>
+                            updateGuests([g.id], { allergies: v.trim() || undefined })
+                          }
                         />
                       </td>
                     )}

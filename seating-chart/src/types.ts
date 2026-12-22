@@ -15,7 +15,10 @@ export interface Guest {
   side: Side;
   rsvp: Rsvp;
   meal: string;
+  /** Dietary restrictions (e.g. "Strict vegetarian") */
   dietary: string;
+  /** Food allergies; shown prominently on every list and PDF */
+  allergies?: string;
   child: boolean;
   /** A child who needs a child seat (high chair or booster), so the venue can set one at their place. */
   childSeat?: boolean;

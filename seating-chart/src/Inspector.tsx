@@ -888,8 +888,12 @@ function GuestInspector({ g, analysis }: { g: Guest; analysis: Analysis }) {
             </datalist>
           </label>
           <label className="field">
-            <span>Dietary / allergies</span>
+            <span>Dietary restrictions</span>
             <TextField value={g.dietary} placeholder="None" onCommit={(v) => set({ dietary: v })} />
+          </label>
+          <label className="field">
+            <span>Allergies</span>
+            <TextField value={g.allergies ?? ''} placeholder="None" onCommit={(v) => set({ allergies: v.trim() || undefined })} />
           </label>
         </div>
         <div className="row" style={{ gap: 14 }}>

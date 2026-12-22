@@ -126,7 +126,7 @@ export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { 
   const showRsvp = who !== 'attending';
   // only columns with something in them
   const showSide = guests.some((g) => sideLabel(p, g));
-  const showDiet = guests.some((g) => g.dietary.trim() || g.childSeat);
+  const showDiet = guests.some((g) => g.dietary.trim() || g.allergies?.trim() || g.childSeat);
 
   // columns (fractions of the usable width)
   type Col = { key: string; label: string; w: number; align?: CanvasTextAlign };
@@ -134,8 +134,8 @@ export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { 
     { key: 'n', label: '#', w: 0.045, align: 'right' },
     { key: 'name', label: 'Guest', w: 0.25 },
     { key: 'table', label: 'Table', w: 0.26 },
-    { key: 'meal', label: 'Meal', w: 0.17 },
-    ...(showDiet ? [{ key: 'diet', label: 'Dietary & needs', w: 0.13 }] : []),
+    { key: 'meal', label: 'Meal', w: 0.15 },
+    ...(showDiet ? [{ key: 'diet', label: 'Allergies & dietary', w: 0.2 }] : []),
     ...(showSide ? [{ key: 'side', label: 'Side', w: 0.1 }] : []),
     ...(showRsvp ? [{ key: 'rsvp', label: 'RSVP', w: 0.1 }] : []),
   ];
@@ -185,7 +185,9 @@ export async function guestListPdf(p: Project, paper: Paper = 'letter', opts: { 
         add(g.meal || 'Not chosen', { size: 9.5, color: g.meal ? INK : '#8a5a1c', italic: !g.meal });
         break;
       case 'diet':
-        add([g.childSeat ? 'High chair' : '', g.dietary.trim()].filter(Boolean).join(' · '), { size: 9, color: INK });
+        // allergies first, in red; then dietary restrictions and high chair
+        if (g.allergies?.trim()) add(`⚠ Allergy: ${g.allergies.trim()}`, { size: 8.5, bold: true, color: '#b42318' });
+        if (g.dietary.trim() || g.childSeat) add([g.dietary.trim(), g.childSeat ? 'High chair' : ''].filter(Boolean).join(' · '), { size: 8.5, color: INK });
         break;
       case 'side':
         add(sideLabel(p, g), { size: 8.5, color: MUTED });

@@ -24,6 +24,8 @@ export const lastChartStats = { minNameFont: Infinity, overlaps: 0, pages: 0, sm
 (globalThis as { __chartStats?: typeof lastChartStats }).__chartStats = lastChartStats;
 
 const WALL = '#2f3b37';
+/** Allergies print in red everywhere */
+export const ALLERGY = '#b42318';
 
 // ---------------------------------------------------------------------------------------------
 export async function seatingChartPdf(p: Project, paper: Paper = 'letter', opts: { names?: boolean } = {}) {
@@ -587,7 +589,7 @@ function entryFor(ctx: CanvasRenderingContext2D, seat: number, g: Guest | undefi
       font(ctx, 8.5);
       for (const l of wrap(ctx, alias, tw)) lines.push({ text: l, size: small ? 7.5 : 8.5, color: MUTED });
     }
-    const meal = [g.meal.trim() || NO_MEAL_LABEL, g.dietary.trim()].filter(Boolean).join(' · ');
+    const meal = g.meal.trim() || NO_MEAL_LABEL;
     const ms = small ? 7.2 : 8;
     const mealColor = g.meal.trim() ? '#3d4a45' : '#8a5a1c';
     font(ctx, ms);
@@ -603,6 +605,17 @@ function entryFor(ctx: CanvasRenderingContext2D, seat: number, g: Guest | undefi
     else {
       font(ctx, ms);
       for (const l of wrap(ctx, meal, tw)) lines.push({ text: l, size: ms, color: mealColor });
+    }
+    // allergies (in red) and dietary restrictions, on their own short lines under the name
+    const ns2 = small ? 7.2 : 7.8;
+    const allergy = g.allergies?.trim();
+    if (allergy) {
+      font(ctx, ns2, { bold: true });
+      for (const l of wrap(ctx, `⚠ Allergy: ${allergy}`, tw)) lines.push({ text: l, size: ns2, bold: true, color: ALLERGY });
+    }
+    if (g.dietary.trim()) {
+      font(ctx, ns2, { italic: true });
+      for (const l of wrap(ctx, `Diet: ${g.dietary.trim()}`, tw)) lines.push({ text: l, size: ns2, italic: true, color: '#3d4a45' });
     }
     const k = kidKind(g);
     if (k) tags.push({ text: k === 'hc' ? 'HIGH CHAIR' : 'CHILD', color: k === 'hc' ? KID_HC : KID });

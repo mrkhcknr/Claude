@@ -2872,3 +2872,7 @@ td .tsub {
     grid-template-areas: 'who band' 'score score' 'actions actions';
   }
 }
+.allergy-text {
+  color: #b42318;
+  font-weight: 600;
+}
